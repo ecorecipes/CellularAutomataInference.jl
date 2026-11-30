@@ -3,8 +3,7 @@
 Fitting cellular automata to data, for models built with `CellularAutomataCore.jl`.
 
 Part of the ecorecipes cellular-automata ecosystem: `CellularAutomataCore.jl` → `CellularAutomataInference.jl`
-(fitting), alongside `CategoricalCellularAutomata.jl` (applied category theory) and
-`EcologicalCellularAutomata.jl` (model zoo).
+(fitting), alongside `EcologicalCellularAutomata.jl` (model zoo).
 
 ## Two routes to a posterior
 
