@@ -10,4 +10,4 @@ DocumenterCitations = "1"
 
 [sources]
 CellularAutomataInference = {path = ".."}
-CellularAutomataCore = {path = "../../CellularAutomataCore.jl"}
+CellularAutomataCore = {url = "https://github.com/ecorecipes/CellularAutomataCore.jl"}
