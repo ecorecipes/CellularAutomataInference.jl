@@ -5,15 +5,15 @@ Fitting cellular automata to data, for models built with `CellularAutomataCore.j
 Part of the ecorecipes cellular-automata ecosystem: `CellularAutomataCore.jl` → `CellularAutomataInference.jl`
 (fitting), alongside `EcologicalCellularAutomata.jl` (model zoo).
 
-## Two routes to a posterior
+## Three routes to a posterior
 
-**With a likelihood.** When the probability of the data can be written down, sample the posterior by Markov
-chain Monte Carlo. A [`PosteriorDensity`](@ref) combines a log-likelihood with priors (a `NamedTuple` of
-distributions from Distributions.jl) on an unconstrained scale, as a LogDensityProblems object; wrapped in
+**With a tractable likelihood.** When the probability of the data can be written down, sample the posterior by
+Markov chain Monte Carlo. A [`PosteriorDensity`](@ref) combines a log-likelihood with priors (a `NamedTuple`
+of distributions from Distributions.jl) on an unconstrained scale, as a LogDensityProblems object; wrapped in
 `LogDensityModel`, it is sampled through the AbstractMCMC interface by [`AdaptiveMetropolis`](@ref)
-[Haario2001](@cite) or by any other sampler of that interface. The core's `path_logpdf` gives the exact
-likelihood of a path observed at every step, and its observation models give the probability of what a survey
-or sensor reports.
+[Haario2001](@cite) (with optional post-warm-up covariance freezing via `adapt_until`) or by any other sampler
+of that interface. [`ca_loglikelihood`](@ref) wires directly to `CellularAutomataCore`'s `path_logpdf` and
+`Observation` / `observation_logpdf` primitives without duplicating observation models.
 
 Data rarely show every step: surveys are months apart, and an infection is seen only once symptoms appear.
 The states in between are then latent, and the likelihood sums over them. Data augmentation
@@ -25,6 +25,32 @@ joint density of data and latent variables and a move for the latent variables, 
 model = AugmentedModel(loglik, latent_step!, priors, latent0)
 chains = sample(rng, model, DataAugmentation(), MCMCThreads(), 20_000, 4)
 posterior_summary(chains)
+```
+
+**With sequential Monte Carlo and particle MCMC.** For partially or noisily observed stochastic trajectories
+whose marginal likelihood is intractable, pair a `CellularAutomataCore.CAProblem` and `Observation` in a
+[`CAStateSpaceModel`](@ref) (or supply custom transition and observation functions in a
+[`StateSpaceModel`](@ref)):
+
+- [`smc_filter`](@ref) / [`particle_filter`](@ref) with [`BootstrapParticleFilter`](@ref) runs adaptive
+  systematic, stratified or multinomial resampling to produce an unbiased marginal-likelihood estimate
+  ([`loglikelihood`](@ref)), filtered states and optional ancestor genealogies ([`sample_trajectory`](@ref)).
+- [`pmmh_sample`](@ref) / [`PMMH`](@ref) embeds the unbiased particle-filter likelihood inside an exact
+  pseudo-marginal Metropolis-Hastings sampler (Andrieu, Doucet & Holenstein 2010).
+- [`particle_gibbs_sample`](@ref) / [`ParticleGibbs`](@ref) alternates Conditional SMC ([`csmc_step`](@ref))
+  with optional ancestor sampling (PGAS; Lindsten, Jordan & Schön 2014) and parameter updates; unit-spaced
+  `ProbabilisticRule` cellular automata automatically supply exact transition log-densities via
+  `CellularAutomataCore.transition_logpdf`.
+- [`smc2_sample`](@ref) / [`SMC2`](@ref) runs Sequential Monte Carlo squared (Chopin, Jacob &
+  Papaspiliopoulos 2013), propagating nested parameter and state particle filters with PMMH rejuvenation,
+  optional automatic inner particle count adaptation, and unbiased marginal model evidence.
+
+```julia
+res = pmmh_sample(rng, prob, obs, observations, (β=Uniform(0, 1),), 2_000;
+                  burnin=500, nparticles=100)
+pg  = particle_gibbs_sample(rng, prob, obs, observations, (β=Uniform(0, 1),), 2_000;
+                            burnin=500, nparticles=30, ancestor_sampling=true)
+s2  = smc2_sample(rng, prob, obs, observations, (β=Uniform(0, 1),); ntheta=100, nx=50)
 ```
 
 **By simulation.** When only simulation is practical, [`abc_smc`](@ref) runs approximate Bayesian computation
@@ -39,5 +65,6 @@ post = abc_smc(prob, (β=Uniform(0, 1),), distance, observed; tolerance=2, rng=X
 ## Checking a fit
 
 [`effective_sample_size`](@ref) [Geyer1992](@cite), split [`rhat`](@ref) [Gelman2013](@cite) and
-[`posterior_summary`](@ref) summarise chains and weighted particles. Before fitting real data, fit data
-simulated from known parameters and check that they are recovered.
+[`posterior_summary`](@ref) summarise chains (`MCMCSamples`, [`PMMHResult`](@ref),
+[`ParticleGibbsResult`](@ref)) and weighted particles ([`ABCPosterior`](@ref), [`SMC2Result`](@ref)).
+Before fitting real data, fit data simulated from known parameters and check that they are recovered.

@@ -68,6 +68,40 @@ within(x, target, se) = abs(x - target) < 5 * se
                                          initial_params=(p=0.5,))
         @test_throws ArgumentError AdaptiveMetropolis(; adapt_after=1)
         @test_throws ArgumentError AdaptiveMetropolis(; init_scale=0)
+        @test_throws ArgumentError AdaptiveMetropolis(; adapt_after=50, adapt_until=40)
+    end
+
+    @testset "adaptive Metropolis warmup freeze" begin
+        ℓ = PosteriorDensity(θ -> 7 * log(θ.p) + 13 * log(1 - θ.p), (p=Uniform(0, 1),))
+        model = LogDensityModel(ℓ)
+        sampler = AdaptiveMetropolis(; adapt_after=50, adapt_until=400)
+        # Verify internal state freezes exactly at adapt_until
+        rng = Xoshiro(31)
+        _, st = AbstractMCMC.step(rng, model, sampler; initial_params=(p=0.5,))
+        for _ in 1:400
+            _, st = AbstractMCMC.step(rng, model, sampler, st)
+        end
+        @test st.steps == 400
+        @test st.frozen_L !== nothing
+        saved_L = copy(st.frozen_L)
+        saved_mean = copy(st.mean)
+        saved_M2 = copy(st.M2)
+        saved_n = st.n
+        for _ in 1:50
+            _, st = AbstractMCMC.step(rng, model, sampler, st)
+        end
+        @test st.steps == 450
+        @test st.n == saved_n
+        @test st.mean == saved_mean
+        @test st.M2 == saved_M2
+        @test st.frozen_L == saved_L
+        # Posterior accuracy with frozen post-warmup covariance
+        chain = sample(Xoshiro(32), model, sampler, 15_000; progress=false,
+                       initial_params=(p=0.5,), discard_initial=400)
+        m, s = 8 / 22, sqrt(8 * 14 / (22^2 * 23))
+        p = chain[:p]
+        @test within(mean(p), m, s / sqrt(effective_sample_size(p)))
+        @test abs(std(p) - s) < 0.1s
     end
 
     @testset "data augmentation, hierarchical normal" begin

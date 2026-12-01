@@ -30,11 +30,16 @@ The shared bibliography lives in the development workspace that holds the packag
 - `src/CellularAutomataInference.jl`: module docstring, exports, includes.
 - `src/errors.jl`: the root `CellularAutomataInferenceError` and every exception under it.
 - `src/priors.jl`: `logprior`, `rand_prior`, the transforms to the unconstrained scale.
-- `src/mcmc.jl`: `PosteriorDensity`, `AdaptiveMetropolis`, `AugmentedModel`, `DataAugmentation`,
-  `MCMCSamples`.
+- `src/mcmc.jl`: `PosteriorDensity`, `AdaptiveMetropolis` (with optional `adapt_until` warm-up freeze),
+  `AugmentedModel`, `DataAugmentation`, `MCMCSamples`.
+- `src/statespace.jl`: `AbstractStateSpaceModel`, `StateSpaceModel`, `CAStateSpaceModel`, `ca_loglikelihood`,
+  direct wiring to `CellularAutomataCore.Observation` and `path_logpdf`.
+- `src/smc.jl`: `BootstrapParticleFilter`, `SMCResult`, `smc_filter`, `particle_filter`, `sample_trajectory`.
+- `src/pmcmc.jl`: `PMMH` / `pmmh_sample`, `csmc_step` / `ParticleGibbs` / `particle_gibbs_sample` (CSMC &
+  PGAS), `SMC2` / `smc2_sample`.
 - `src/abc.jl`: `abc_smc`, `ABCPosterior`. `src/diagnostics.jl`: `effective_sample_size`, `rhat`,
   `posterior_summary`.
-- `test/`: one file per source file, `test_errors.jl`, `test_docstrings.jl`; seeded RNGs only.
+- `test/`: one file per source file, `test_errors.jl`, `test_docstrings.jl`, `test_aqua.jl`; seeded RNGs only.
 
 ## Commands
 

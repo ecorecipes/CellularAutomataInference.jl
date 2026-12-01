@@ -27,6 +27,8 @@ makedocs(;
          modules=[CellularAutomataInference],
          sitename="CellularAutomataInference.jl",
          authors="Simon Frost",
+         checkdocs=:exports,
+         warnonly=false,
          format=Documenter.HTML(;
                                 prettyurls=get(ENV, "CI", "false") == "true",
                                 canonical="https://ecorecipes.github.io/CellularAutomataInference.jl",

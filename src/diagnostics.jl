@@ -3,6 +3,8 @@
 """
     effective_sample_size(x::AbstractVector) -> Float64
     effective_sample_size(chain::MCMCSamples, name::Symbol) -> Float64
+    effective_sample_size(res::PMMHResult, name::Symbol) -> Float64
+    effective_sample_size(res::ParticleGibbsResult, name::Symbol) -> Float64
 
 The effective sample size of a chain of draws, `n / τ` with the integrated
 autocorrelation time `τ` estimated by Geyer's initial monotone sequence
@@ -31,10 +33,18 @@ function effective_sample_size(x::AbstractVector{<:Real})
     return n / max(τ, 1 / n)
 end
 effective_sample_size(chain::MCMCSamples, name::Symbol) = effective_sample_size(chain[name])
+function effective_sample_size(res::PMMHResult, name::Symbol)
+    return effective_sample_size(res.samples, name)
+end
+function effective_sample_size(res::ParticleGibbsResult, name::Symbol)
+    return effective_sample_size(res.samples, name)
+end
 
 """
     rhat(chains::AbstractVector{<:AbstractVector}) -> Float64
     rhat(chains::AbstractVector{MCMCSamples}, name::Symbol) -> Float64
+    rhat(chains::AbstractVector{PMMHResult}, name::Symbol) -> Float64
+    rhat(chains::AbstractVector{ParticleGibbsResult}, name::Symbol) -> Float64
 
 The split potential scale reduction factor [Gelman2013](@cite) of several chains
 of the same length: each chain is split in halves, and the between-half
@@ -56,6 +66,12 @@ end
 function rhat(chains::AbstractVector{MCMCSamples}, name::Symbol)
     return rhat([c[name] for c in chains])
 end
+function rhat(chains::AbstractVector{PMMHResult}, name::Symbol)
+    return rhat([c[name] for c in chains])
+end
+function rhat(chains::AbstractVector{ParticleGibbsResult}, name::Symbol)
+    return rhat([c[name] for c in chains])
+end
 
 function _weighted_quantile(x, w, q)
     order = sortperm(x)
@@ -68,16 +84,37 @@ function _weighted_quantile(x, w, q)
     return x[last(order)]
 end
 
+function _weighted_posterior_summary(names::Vector{Symbol}, values::Matrix{Float64},
+                                     weights::Vector{Float64}, quantiles)
+    w = weights ./ sum(weights)
+    return NamedTuple{Tuple(names)}(Tuple(begin
+                                              x = values[:, j]
+                                              m = sum(w .* x)
+                                              (mean=m,
+                                               sd=sqrt(sum(w .* (x .- m) .^ 2)),
+                                               q=[_weighted_quantile(x, w, p)
+                                                  for p in quantiles],
+                                               ess=1 / sum(abs2, w))
+                                          end
+                                          for j in eachindex(names)))
+end
+
 """
     posterior_summary(chain::MCMCSamples; quantiles=(0.025, 0.5, 0.975)) -> NamedTuple
     posterior_summary(chains::AbstractVector{MCMCSamples}; quantiles) -> NamedTuple
+    posterior_summary(res::PMMHResult; quantiles) -> NamedTuple
+    posterior_summary(chains::AbstractVector{PMMHResult}; quantiles) -> NamedTuple
+    posterior_summary(res::ParticleGibbsResult; quantiles) -> NamedTuple
+    posterior_summary(chains::AbstractVector{ParticleGibbsResult}; quantiles) -> NamedTuple
     posterior_summary(post::ABCPosterior; quantiles) -> NamedTuple
+    posterior_summary(post::SMC2Result; quantiles) -> NamedTuple
 
 For each parameter, a `NamedTuple` of its posterior `mean`, `sd`, the requested
 `quantiles` (as `q`, the vector of their values) and the effective sample size
 `ess`: from the draws of one chain or the pooled draws of several (summing the
 chains' effective sample sizes, and adding `rhat`), or from the weighted
-particles of an [`ABCPosterior`](@ref) (whose `ess` is `1 / sum(w .^ 2)`).
+particles of an [`ABCPosterior`](@ref) or [`SMC2Result`](@ref) (whose `ess` is
+`1 / sum(w .^ 2)`).
 """
 function posterior_summary(chain::MCMCSamples; quantiles=(0.025, 0.5, 0.975))
     return NamedTuple{Tuple(chain.names)}(Tuple(begin
@@ -104,16 +141,23 @@ function posterior_summary(chains::AbstractVector{MCMCSamples};
                                           end
                                           for k in names))
 end
+function posterior_summary(res::PMMHResult; quantiles=(0.025, 0.5, 0.975))
+    return posterior_summary(res.samples; quantiles)
+end
+function posterior_summary(chains::AbstractVector{PMMHResult};
+                           quantiles=(0.025, 0.5, 0.975))
+    return posterior_summary([c.samples for c in chains]; quantiles)
+end
+function posterior_summary(res::ParticleGibbsResult; quantiles=(0.025, 0.5, 0.975))
+    return posterior_summary(res.samples; quantiles)
+end
+function posterior_summary(chains::AbstractVector{ParticleGibbsResult};
+                           quantiles=(0.025, 0.5, 0.975))
+    return posterior_summary([c.samples for c in chains]; quantiles)
+end
 function posterior_summary(post::ABCPosterior; quantiles=(0.025, 0.5, 0.975))
-    w = post.weights ./ sum(post.weights)
-    return NamedTuple{Tuple(post.names)}(Tuple(begin
-                                                   x = post[k]
-                                                   m = sum(w .* x)
-                                                   (mean=m,
-                                                    sd=sqrt(sum(w .* (x .- m) .^ 2)),
-                                                    q=[_weighted_quantile(x, w, p)
-                                                       for p in quantiles],
-                                                    ess=1 / sum(abs2, w))
-                                               end
-                                               for k in post.names))
+    return _weighted_posterior_summary(post.names, post.values, post.weights, quantiles)
+end
+function posterior_summary(post::SMC2Result; quantiles=(0.025, 0.5, 0.975))
+    return _weighted_posterior_summary(post.names, post.values, post.weights, quantiles)
 end

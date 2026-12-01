@@ -53,16 +53,19 @@ unconstrain(ℓ::PosteriorDensity, θ::NamedTuple) = _unconstrain(ℓ.priors, θ
 # ------------------------------------------------------------------ adaptive Metropolis
 
 """
-    AdaptiveMetropolis(; adapt_after=200, init_scale=0.1, epsilon=1e-6)
+    AdaptiveMetropolis(; adapt_after=200, adapt_until=nothing, init_scale=0.1, epsilon=1e-6)
 
 The adaptive Metropolis sampler [Haario2001](@cite), an
 `AbstractMCMC.AbstractSampler` for an `AbstractMCMC.LogDensityModel`. For the
 first `adapt_after` iterations the proposal adds independent normal steps with
 standard deviation `init_scale` to every coordinate; afterwards it is normal
 with covariance `2.38^2 / d * (C + epsilon * I)`, where `C` is the covariance
-of the chain so far and `d` the dimension. On a [`PosteriorDensity`](@ref) the
-chain moves on the unconstrained scale and records the parameters as a
-`NamedTuple`.
+of the chain so far and `d` the dimension. If `adapt_until` is given (an
+integer at least `adapt_after`), covariance adaptation stops after step
+`adapt_until` and the proposal covariance is frozen for all subsequent
+iterations, yielding a strictly time-homogeneous Markov chain after warm-up. On
+a [`PosteriorDensity`](@ref) the chain moves on the unconstrained scale and
+records the parameters as a `NamedTuple`.
 
 ```julia
 model = AbstractMCMC.LogDensityModel(PosteriorDensity(loglik, priors))
@@ -75,14 +78,20 @@ of the prior.
 """
 struct AdaptiveMetropolis <: AbstractMCMC.AbstractSampler
     adapt_after::Int
+    adapt_until::Union{Nothing,Int}
     init_scale::Float64
     epsilon::Float64
-    function AdaptiveMetropolis(; adapt_after::Integer=200, init_scale::Real=0.1,
-                                epsilon::Real=1e-6)
+    function AdaptiveMetropolis(; adapt_after::Integer=200,
+                                adapt_until::Union{Nothing,Integer}=nothing,
+                                init_scale::Real=0.1, epsilon::Real=1e-6)
         adapt_after >= 2 || throw(ArgumentError("adapt_after must be at least 2"))
+        if adapt_until !== nothing && adapt_until < adapt_after
+            throw(ArgumentError("adapt_until ($adapt_until) must be at least adapt_after ($adapt_after)"))
+        end
         init_scale > 0 || throw(ArgumentError("init_scale must be positive"))
         epsilon > 0 || throw(ArgumentError("epsilon must be positive"))
-        return new(Int(adapt_after), Float64(init_scale), Float64(epsilon))
+        au = adapt_until === nothing ? nothing : Int(adapt_until)
+        return new(Int(adapt_after), au, Float64(init_scale), Float64(epsilon))
     end
 end
 
@@ -107,11 +116,12 @@ mutable struct _AMState
     M2::Matrix{Float64}
     accepted::Int
     steps::Int
+    frozen_L::Union{Nothing,LowerTriangular{Float64,Matrix{Float64}}}
 end
 
 function _AMState(y, lp)
     d = length(y)
-    s = _AMState(copy(y), lp, 0, zeros(d), zeros(d, d), 0, 0)
+    s = _AMState(copy(y), lp, 0, zeros(d), zeros(d, d), 0, 0, nothing)
     _am_record!(s)
     return s
 end
@@ -125,11 +135,30 @@ function _am_record!(s::_AMState)
     return s
 end
 
+function _am_cholesky(s::_AMState, epsilon::Float64)
+    d = length(s.y)
+    C = Symmetric((2.38^2 / d) .* (s.M2 ./ (s.n - 1) + epsilon * I))
+    return cholesky(C).L
+end
+
 function _am_proposal(rng, s::_AMState, sampler::AdaptiveMetropolis)
     d = length(s.y)
+    s.frozen_L !== nothing && return s.y .+ s.frozen_L * randn(rng, d)
     s.n <= sampler.adapt_after && return s.y .+ sampler.init_scale .* randn(rng, d)
-    C = Symmetric((2.38^2 / d) .* (s.M2 ./ (s.n - 1) + sampler.epsilon * I))
-    return s.y .+ cholesky(C).L * randn(rng, d)
+    return s.y .+ _am_cholesky(s, sampler.epsilon) * randn(rng, d)
+end
+
+function _am_finish_step!(s::_AMState, sampler::AdaptiveMetropolis)
+    s.steps += 1
+    if sampler.adapt_until === nothing
+        _am_record!(s)
+    elseif s.steps <= sampler.adapt_until
+        _am_record!(s)
+        if s.steps == sampler.adapt_until
+            s.frozen_L = _am_cholesky(s, sampler.epsilon)
+        end
+    end
+    return s
 end
 
 # One Metropolis step on the target `logdensity` (a function of y); returns whether it moved.
@@ -142,8 +171,7 @@ function _metropolis!(rng, logdensity, s::_AMState, sampler::AdaptiveMetropolis)
         s.lp = lp′
         s.accepted += 1
     end
-    s.steps += 1
-    _am_record!(s)
+    _am_finish_step!(s, sampler)
     return moved
 end
 
