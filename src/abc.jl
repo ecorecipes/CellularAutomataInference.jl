@@ -32,10 +32,12 @@ function Base.getindex(r::ABCPosterior, name::Symbol)
 end
 Base.length(r::ABCPosterior) = size(r.values, 1)
 function Base.show(io::IO, r::ABCPosterior)
-    return print(io, "ABCPosterior: ", count(>(0), r.weights), " live particles of ",
-                 length(r), " for ", join(r.names, ", "), "; tolerance ",
-                 round(r.tolerance; sigdigits=3), ", log evidence ",
-                 round(r.logevidence; sigdigits=4))
+    return print(
+        io, "ABCPosterior: ", count(>(0), r.weights), " live particles of ",
+        length(r), " for ", join(r.names, ", "), "; tolerance ",
+        round(r.tolerance; sigdigits = 3), ", log evidence ",
+        round(r.logevidence; sigdigits = 4)
+    )
 end
 
 # A simulation's seed is a function of its parameters, so the distance of a parameter set does
@@ -72,9 +74,11 @@ there. If no particle survives, `abc_smc` raises [`ABCFailureError`](@ref).
 and a seeded `rng`; with `parallel=true` the threads share `rng`, which must be
 thread-safe, and runs are not reproducible.
 """
-function abc_smc(simulate, priors::NamedTuple, distance, observed; tolerance::Real,
-                 nparticles::Integer=500, rng::AbstractRNG, parallel::Bool=false,
-                 strict::Bool=true, verbose::Bool=false, kwargs...)
+function abc_smc(
+        simulate, priors::NamedTuple, distance, observed; tolerance::Real,
+        nparticles::Integer = 500, rng::AbstractRNG, parallel::Bool = false,
+        strict::Bool = true, verbose::Bool = false, kwargs...
+    )
     _check_priors(priors)
     tolerance >= 0 || throw(ArgumentError("tolerance must be nonnegative, got $tolerance"))
     names = keys(priors)
@@ -86,20 +90,28 @@ function abc_smc(simulate, priors::NamedTuple, distance, observed; tolerance::Re
         return d, nothing
     end
     kernel = strict ? ABCdeZ.IndicatorStrict0toϵ : ABCdeZ.Indicator0toϵ
-    r = ABCdeZ.abcdesmc!(prior, dist!, Float64(tolerance), nothing;
-                         nparticles=Int(nparticles), rng, parallel, verbose,
-                         verboseout=true, ABCk=kernel, kwargs...)
+    r = ABCdeZ.abcdesmc!(
+        prior, dist!, Float64(tolerance), nothing;
+        nparticles = Int(nparticles), rng, parallel, verbose,
+        verboseout = true, ABCk = kernel, kwargs...
+    )
     any(>(0), r.Wns) || throw(ABCFailureError(Float64(r.ϵ), Float64(tolerance)))
     vals = reduce(vcat, (collect(Float64, Tuple(p))' for p in r.P))
-    return ABCPosterior(collect(names), vals, collect(Float64, r.Wns),
-                        collect(Float64, r.C), Float64(r.ϵ), Float64(r.logZ),
-                        collect(Float64, r.ϵs))
+    return ABCPosterior(
+        collect(Symbol, names), vals, collect(Float64, r.Wns),
+        collect(Float64, r.C), Float64(r.ϵ), Float64(r.logZ),
+        collect(Float64, r.ϵs)
+    )
 end
 
-function abc_smc(prob::CAProblem, priors::NamedTuple, distance, observed;
-                 parameters=identity, alg=Synchronous(), solve_kwargs=NamedTuple(),
-                 kwargs...)
-    simulate = (θ, seed) -> solve(remake(prob; p=parameters(θ), seed=seed), alg;
-                                  solve_kwargs...)
+function abc_smc(
+        prob::CAProblem, priors::NamedTuple, distance, observed;
+        parameters = identity, alg = Synchronous(), solve_kwargs = NamedTuple(),
+        kwargs...
+    )
+    simulate = (θ, seed) -> solve(
+        remake(prob; p = parameters(θ), seed = seed), alg;
+        solve_kwargs...
+    )
     return abc_smc(simulate, priors, distance, observed; kwargs...)
 end

@@ -62,9 +62,13 @@ end
 
 function _per_param_ess(samples::MCMCSamples)
     n = length(samples)
-    return NamedTuple{Tuple(samples.names)}(Tuple(n >= 4 ?
-                                                  effective_sample_size(samples, k) :
-                                                  NaN for k in samples.names))
+    return NamedTuple{Tuple(samples.names)}(
+        Tuple(
+            n >= 4 ?
+                effective_sample_size(samples, k) :
+                NaN for k in samples.names
+        )
+    )
 end
 
 # ------------------------------------------------------------------ PMMH
@@ -76,12 +80,12 @@ An `AbstractMCMC.AbstractModel` pairing a state-space model `ssm`
 ([`StateSpaceModel`](@ref) or [`CAStateSpaceModel`](@ref)) with independent
 continuous priors `priors` for sampling via [`PMMH`](@ref).
 """
-struct PMMHModel{M<:AbstractStateSpaceModel,P<:NamedTuple} <: AbstractMCMC.AbstractModel
+struct PMMHModel{M <: AbstractStateSpaceModel, P <: NamedTuple} <: AbstractMCMC.AbstractModel
     ssm::M
     priors::P
     function PMMHModel(ssm::AbstractStateSpaceModel, priors::NamedTuple)
         _check_priors(priors)
-        return new{typeof(ssm),typeof(priors)}(ssm, priors)
+        return new{typeof(ssm), typeof(priors)}(ssm, priors)
     end
 end
 
@@ -108,20 +112,26 @@ unconstrained scale) for a fixed Gaussian random walk, or leave
 struct PMMH <: AbstractMCMC.AbstractSampler
     pf::BootstrapParticleFilter
     metropolis::AdaptiveMetropolis
-    proposal_cov::Union{Nothing,Float64,Vector{Float64},Matrix{Float64}}
-    function PMMH(pf::BootstrapParticleFilter; proposal_cov=nothing,
-                  adapt_after::Integer=50, adapt_until::Union{Nothing,Integer}=nothing,
-                  init_scale::Real=0.1, epsilon::Real=1e-6)
+    proposal_cov::Union{Nothing, Float64, Vector{Float64}, Matrix{Float64}}
+    function PMMH(
+            pf::BootstrapParticleFilter; proposal_cov = nothing,
+            adapt_after::Integer = 50, adapt_until::Union{Nothing, Integer} = nothing,
+            init_scale::Real = 0.1, epsilon::Real = 1.0e-6
+        )
         pcov = _validate_proposal_cov(proposal_cov)
         am = AdaptiveMetropolis(; adapt_after, adapt_until, init_scale, epsilon)
         return new(pf, am, pcov)
     end
 end
 
-function PMMH(; nparticles::Integer=100, resampling::Symbol=:systematic,
-              ess_threshold::Real=0.5, store_trajectories::Bool=false, kwargs...)
-    pf = BootstrapParticleFilter(; nparticles, resampling, ess_threshold,
-                                 store_trajectories)
+function PMMH(;
+        nparticles::Integer = 100, resampling::Symbol = :systematic,
+        ess_threshold::Real = 0.5, store_trajectories::Bool = false, kwargs...
+    )
+    pf = BootstrapParticleFilter(;
+        nparticles, resampling, ess_threshold,
+        store_trajectories
+    )
     return PMMH(pf; kwargs...)
 end
 
@@ -133,7 +143,7 @@ One state of a [`PMMH`](@ref) chain: `params` (`NamedTuple`), the SMC
 (posterior estimate), whether the move was `accepted`, and the sampled latent
 trajectory `record` (or `nothing` when `store_trajectories=false`).
 """
-struct PMMHTransition{T,R}
+struct PMMHTransition{T, R}
     params::T
     loglikelihood::Float64
     logprior::Float64
@@ -181,13 +191,17 @@ end
 Base.getindex(r::PMMHResult, name::Symbol) = r.samples[name]
 Base.length(r::PMMHResult) = length(r.samples)
 function Base.show(io::IO, r::PMMHResult)
-    return print(io, "PMMHResult: ", length(r), " iterations of ",
-                 join(r.samples.names, ", "), " (", r.nparticles,
-                 " particles); acceptance ", round(r.acceptance; digits=3))
+    return print(
+        io, "PMMHResult: ", length(r), " iterations of ",
+        join(r.samples.names, ", "), " (", r.nparticles,
+        " particles); acceptance ", round(r.acceptance; digits = 3)
+    )
 end
 
-function _pmmh_initial_draw(rng::AbstractRNG, model::PMMHModel, pf::BootstrapParticleFilter,
-                            initial_params)
+function _pmmh_initial_draw(
+        rng::AbstractRNG, model::PMMHModel, pf::BootstrapParticleFilter,
+        initial_params
+    )
     if initial_params !== nothing
         initial_params isa NamedTuple ||
             throw(ArgumentError("initial_params must be a NamedTuple of the parameters"))
@@ -206,12 +220,18 @@ function _pmmh_initial_draw(rng::AbstractRNG, model::PMMHModel, pf::BootstrapPar
         lp = _logprior_unconstrained(model.priors, y) + res.loglikelihood
         isfinite(lp) && return y, θ, res, lp
     end
-    return throw(SupportError("the initial PMMH log posterior", -Inf,
-                              "could not find a finite-likelihood starting point from the prior; pass initial_params"))
+    return throw(
+        SupportError(
+            "the initial PMMH log posterior", -Inf,
+            "could not find a finite-likelihood starting point from the prior; pass initial_params"
+        )
+    )
 end
 
-function AbstractMCMC.step(rng::AbstractRNG, model::PMMHModel, sampler::PMMH;
-                           initial_params=nothing, kwargs...)
+function AbstractMCMC.step(
+        rng::AbstractRNG, model::PMMHModel, sampler::PMMH;
+        initial_params = nothing, kwargs...
+    )
     y, θ, res, lp = _pmmh_initial_draw(rng, model, sampler.pf, initial_params)
     lprior = logprior(model.priors, θ)
     rec = sampler.pf.store_trajectories ? sample_trajectory(rng, res) : nothing
@@ -220,8 +240,10 @@ function AbstractMCMC.step(rng::AbstractRNG, model::PMMHModel, sampler::PMMH;
     return PMMHTransition(θ, res.loglikelihood, lprior, lp, true, rec), state
 end
 
-function AbstractMCMC.step(rng::AbstractRNG, model::PMMHModel, sampler::PMMH,
-                           state::_PMMHState; kwargs...)
+function AbstractMCMC.step(
+        rng::AbstractRNG, model::PMMHModel, sampler::PMMH,
+        state::_PMMHState; kwargs...
+    )
     am = state.am
     y′ = _am_proposal(rng, am, sampler.metropolis)
     lpu′ = _logprior_unconstrained(model.priors, y′)
@@ -253,25 +275,31 @@ function AbstractMCMC.step(rng::AbstractRNG, model::PMMHModel, sampler::PMMH,
 end
 
 for C in (Any, MCMCSamples)
-    @eval function AbstractMCMC.bundle_samples(ts::Vector{<:PMMHTransition},
-                                               model::PMMHModel, sampler::PMMH, state,
-                                               ::Type{$C}; kwargs...)
+    @eval function AbstractMCMC.bundle_samples(
+            ts::Vector{<:PMMHTransition},
+            model::PMMHModel, sampler::PMMH, state,
+            ::Type{$C}; kwargs...
+        )
         recs = sampler.pf.store_trajectories ? Any[t.record for t in ts] : Any[]
         return _bundle(ts, recs)
     end
 end
 
-function AbstractMCMC.bundle_samples(ts::Vector{<:PMMHTransition}, model::PMMHModel,
-                                     sampler::PMMH, state, ::Type{PMMHResult};
-                                     burnin::Union{Nothing,Integer}=nothing,
-                                     discard_initial::Integer=0, kwargs...)
+function AbstractMCMC.bundle_samples(
+        ts::Vector{<:PMMHTransition}, model::PMMHModel,
+        sampler::PMMH, state, ::Type{PMMHResult};
+        burnin::Union{Nothing, Integer} = nothing,
+        discard_initial::Integer = 0, kwargs...
+    )
     recs = sampler.pf.store_trajectories ? Any[t.record for t in ts] : Any[]
     samples = _bundle(ts, recs)
     lls = [t.loglikelihood for t in ts]
     lps = [t.logprior for t in ts]
     bi = burnin === nothing ? Int(discard_initial) : Int(burnin)
-    return PMMHResult(samples, lls, lps, copy(samples.logdensity), samples.acceptance,
-                      _per_param_ess(samples), recs, sampler.pf.nparticles, bi)
+    return PMMHResult(
+        samples, lls, lps, copy(samples.logdensity), samples.acceptance,
+        _per_param_ess(samples), recs, sampler.pf.nparticles, bi
+    )
 end
 
 """
@@ -295,40 +323,52 @@ When `proposal_cov === nothing`, `adapt_until === nothing`, and
 end of `burnin` so all kept draws come from a time-homogeneous Markov chain.
 Returns a [`PMMHResult`](@ref).
 """
-function pmmh_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::NamedTuple,
-                     niter::Integer; burnin::Integer=0, thinning::Integer=1,
-                     nparticles::Integer=100, resampling::Symbol=:systematic,
-                     ess_threshold::Real=0.5, store_trajectories::Bool=false,
-                     proposal_cov=nothing, adapt_after::Integer=50,
-                     adapt_until::Union{Nothing,Integer}=nothing, init_scale::Real=0.1,
-                     epsilon::Real=1e-6, initial_params=nothing)
+function pmmh_sample(
+        rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::NamedTuple,
+        niter::Integer; burnin::Integer = 0, thinning::Integer = 1,
+        nparticles::Integer = 100, resampling::Symbol = :systematic,
+        ess_threshold::Real = 0.5, store_trajectories::Bool = false,
+        proposal_cov = nothing, adapt_after::Integer = 50,
+        adapt_until::Union{Nothing, Integer} = nothing, init_scale::Real = 0.1,
+        epsilon::Real = 1.0e-6, initial_params = nothing
+    )
     niter >= 1 || throw(ArgumentError("niter must be at least 1, got $niter"))
     burnin >= 0 || throw(ArgumentError("burnin must be non-negative, got $burnin"))
     thinning >= 1 || throw(ArgumentError("thinning must be at least 1, got $thinning"))
     eff_adapt_until = if proposal_cov === nothing && adapt_until === nothing &&
-                         burnin >= adapt_after
+            burnin >= adapt_after
         Int(burnin)
     else
         adapt_until
     end
-    sampler = PMMH(; nparticles, resampling, ess_threshold, store_trajectories,
-                   proposal_cov, adapt_after, adapt_until=eff_adapt_until, init_scale,
-                   epsilon)
+    sampler = PMMH(;
+        nparticles, resampling, ess_threshold, store_trajectories,
+        proposal_cov, adapt_after, adapt_until = eff_adapt_until, init_scale,
+        epsilon
+    )
     model = PMMHModel(ssm, priors)
-    return sample(rng, model, sampler, Int(niter); chain_type=PMMHResult,
-                  discard_initial=Int(burnin), burnin=Int(burnin), thinning=Int(thinning),
-                  initial_params=initial_params, progress=false)
+    return sample(
+        rng, model, sampler, Int(niter); chain_type = PMMHResult,
+        discard_initial = Int(burnin), burnin = Int(burnin), thinning = Int(thinning),
+        initial_params = initial_params, progress = false
+    )
 end
 
-function pmmh_sample(rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
-                     priors::NamedTuple, niter::Integer; obs_times=nothing,
-                     parameters=identity, init_state=nothing,
-                     alg::AbstractScheme=get(prob.kwargs, :alg, Synchronous()),
-                     backend::AbstractBackend=get(prob.kwargs, :backend,
-                                                  ArrayBackend(; threaded=false)),
-                     solve_kwargs::NamedTuple=NamedTuple(), kwargs...)
-    ssm = CAStateSpaceModel(prob, obs, observations; obs_times, parameters, init_state,
-                            alg, backend, solve_kwargs)
+function pmmh_sample(
+        rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
+        priors::NamedTuple, niter::Integer; obs_times = nothing,
+        parameters = identity, init_state = nothing,
+        alg::AbstractScheme = get(prob.kwargs, :alg, Synchronous()),
+        backend::AbstractBackend = get(
+            prob.kwargs, :backend,
+            ArrayBackend(; threaded = false)
+        ),
+        solve_kwargs::NamedTuple = NamedTuple(), kwargs...
+    )
+    ssm = CAStateSpaceModel(
+        prob, obs, observations; obs_times, parameters, init_state,
+        alg, backend, solve_kwargs
+    )
     return pmmh_sample(rng, ssm, priors, niter; kwargs...)
 end
 
@@ -349,9 +389,11 @@ ancestor of particle 1 at each step ``t \\ge 2`` is resampled according to
 degeneracy (requires transition log-densities on `ssm`). Conditional
 resampling is exact for `:systematic`, `:stratified`, and `:multinomial`.
 """
-function csmc_step(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
-                   ref_trajectory::AbstractVector; nparticles::Integer=50,
-                   resampling::Symbol=:systematic, ancestor_sampling::Bool=true)
+function csmc_step(
+        rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
+        ref_trajectory::AbstractVector; nparticles::Integer = 50,
+        resampling::Symbol = :systematic, ancestor_sampling::Bool = true
+    )
     N = Int(nparticles)
     N >= 2 || throw(ArgumentError("csmc_step requires nparticles >= 2, got $N"))
     _check_resampling(resampling)
@@ -376,12 +418,12 @@ function csmc_step(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
     x1 = Vector{X}(undef, N)
     x1[1] = ref_trajectory[1]
     for i in 2:N
-        x1[i] = _init_particle(rng, ssm, θ, ctx)
+        x1[i] = _init_particle(rng, ctx)
     end
     states[1] = x1
     ancestors[1] = collect(1:N)
     for i in 1:N
-        lw[i] = _safe_logpdf(_step_obs_logpdf(ssm, x1[i], θ, 1, ctx))
+        lw[i] = _safe_logpdf(_step_obs_logpdf(ctx, x1[i], 1))
     end
     lse = _normalise_logweights!(w, lw)
     if !isfinite(lse)
@@ -398,7 +440,7 @@ function csmc_step(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
         if ancestor_sampling
             x_ref_t = ref_trajectory[t]
             for k in 1:N
-                tl = _safe_logpdf(_step_transition_logpdf(ssm, prev[k], x_ref_t, θ, t, ctx))
+                tl = _safe_logpdf(_step_transition_logpdf(ctx, prev[k], x_ref_t, t))
                 log_as[k] = lw[k] + tl
             end
             lse_as = _normalise_logweights!(w_as, log_as)
@@ -410,11 +452,11 @@ function csmc_step(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
         xt = Vector{X}(undef, N)
         xt[1] = ref_trajectory[t]
         for i in 2:N
-            xt[i] = _transition_particle(rng, ssm, prev[anc[i]], θ, t, ctx)
+            xt[i] = _transition_particle(rng, ctx, prev[anc[i]], t)
         end
         states[t] = xt
         for i in 1:N
-            lw[i] = _safe_logpdf(_step_obs_logpdf(ssm, xt[i], θ, t, ctx))
+            lw[i] = _safe_logpdf(_step_obs_logpdf(ctx, xt[i], t))
         end
         lse = _normalise_logweights!(w, lw)
         if !isfinite(lse)
@@ -447,18 +489,20 @@ the exact joint density of `ssm` (requiring `init_logpdf` and
 `transition_logpdf`, which are supplied automatically for unit-spaced
 `ProbabilisticRule` [`CAStateSpaceModel`](@ref)s).
 """
-struct ParticleGibbsModel{M<:AbstractStateSpaceModel,P<:NamedTuple,PS} <:
-       AbstractMCMC.AbstractModel
+struct ParticleGibbsModel{M <: AbstractStateSpaceModel, P <: NamedTuple, PS} <:
+    AbstractMCMC.AbstractModel
     ssm::M
     priors::P
     param_step::PS
-    function ParticleGibbsModel(ssm::AbstractStateSpaceModel, priors::NamedTuple;
-                                param_step=nothing)
+    function ParticleGibbsModel(
+            ssm::AbstractStateSpaceModel, priors::NamedTuple;
+            param_step = nothing
+        )
         _check_priors(priors)
         if param_step === nothing && !_has_joint_logpdf(ssm)
             throw(ArgumentError("ParticleGibbsModel without param_step requires both init_logpdf and transition_logpdf on ssm (or a unit-spaced ProbabilisticRule CAStateSpaceModel)"))
         end
-        return new{typeof(ssm),typeof(priors),typeof(param_step)}(ssm, priors, param_step)
+        return new{typeof(ssm), typeof(priors), typeof(param_step)}(ssm, priors, param_step)
     end
 end
 
@@ -480,21 +524,25 @@ struct ParticleGibbs <: AbstractMCMC.AbstractSampler
     resampling::Symbol
     parameter_steps::Int
     metropolis::AdaptiveMetropolis
-    proposal_cov::Union{Nothing,Float64,Vector{Float64},Matrix{Float64}}
+    proposal_cov::Union{Nothing, Float64, Vector{Float64}, Matrix{Float64}}
     store_trajectories::Bool
-    function ParticleGibbs(; nparticles::Integer=50, ancestor_sampling::Bool=true,
-                           resampling::Symbol=:systematic, parameter_steps::Integer=1,
-                           proposal_cov=nothing, adapt_after::Integer=50,
-                           adapt_until::Union{Nothing,Integer}=nothing,
-                           init_scale::Real=0.1, epsilon::Real=1e-6,
-                           store_trajectories::Bool=true)
+    function ParticleGibbs(;
+            nparticles::Integer = 50, ancestor_sampling::Bool = true,
+            resampling::Symbol = :systematic, parameter_steps::Integer = 1,
+            proposal_cov = nothing, adapt_after::Integer = 50,
+            adapt_until::Union{Nothing, Integer} = nothing,
+            init_scale::Real = 0.1, epsilon::Real = 1.0e-6,
+            store_trajectories::Bool = true
+        )
         nparticles >= 2 || throw(ArgumentError("nparticles must be at least 2"))
         _check_resampling(resampling)
         parameter_steps >= 1 || throw(ArgumentError("parameter_steps must be at least 1"))
         pcov = _validate_proposal_cov(proposal_cov)
         am = AdaptiveMetropolis(; adapt_after, adapt_until, init_scale, epsilon)
-        return new(Int(nparticles), ancestor_sampling, resampling, Int(parameter_steps), am,
-                   pcov, store_trajectories)
+        return new(
+            Int(nparticles), ancestor_sampling, resampling, Int(parameter_steps), am,
+            pcov, store_trajectories
+        )
     end
 end
 
@@ -506,7 +554,7 @@ One state of a [`ParticleGibbs`](@ref) chain: `params`, `logdensity`
 prior plus observation log-likelihood), whether the parameter move was
 `accepted`, and the sampled latent trajectory `record` (or `nothing`).
 """
-struct ParticleGibbsTransition{T,R}
+struct ParticleGibbsTransition{T, R}
     params::T
     logdensity::Float64
     accepted::Bool
@@ -550,13 +598,17 @@ Base.getindex(r::ParticleGibbsResult, name::Symbol) = r.samples[name]
 Base.length(r::ParticleGibbsResult) = length(r.samples)
 function Base.show(io::IO, r::ParticleGibbsResult)
     mode = r.ancestor_sampling ? "PGAS" : "CSMC"
-    return print(io, "ParticleGibbsResult(", mode, ", ", r.nparticles, " particles): ",
-                 length(r), " iterations of ", join(r.samples.names, ", "),
-                 "; acceptance ", round(r.acceptance; digits=3))
+    return print(
+        io, "ParticleGibbsResult(", mode, ", ", r.nparticles, " particles): ",
+        length(r), " iterations of ", join(r.samples.names, ", "),
+        "; acceptance ", round(r.acceptance; digits = 3)
+    )
 end
 
-function _pg_logposterior(model::ParticleGibbsModel, y::AbstractVector,
-                          traj::AbstractVector)
+function _pg_logposterior(
+        model::ParticleGibbsModel, y::AbstractVector,
+        traj::AbstractVector
+    )
     lpu = _logprior_unconstrained(model.priors, y)
     isfinite(lpu) || return -Inf
     θ = _constrain(model.priors, y)
@@ -567,22 +619,26 @@ function _pg_logposterior(model::ParticleGibbsModel, y::AbstractVector,
     ctx = _filter_context(model.ssm, θ)
     ol = 0.0
     for t in 1:length(model.ssm)
-        s = _safe_logpdf(_step_obs_logpdf(model.ssm, traj[t], θ, t, ctx))
+        s = _safe_logpdf(_step_obs_logpdf(ctx, traj[t], t))
         s == -Inf && return -Inf
         ol += s
     end
     return lpu + ol
 end
 
-function AbstractMCMC.step(rng::AbstractRNG, model::ParticleGibbsModel,
-                           sampler::ParticleGibbs; initial_params=nothing,
-                           initial_trajectory=nothing, kwargs...)
+function AbstractMCMC.step(
+        rng::AbstractRNG, model::ParticleGibbsModel,
+        sampler::ParticleGibbs; initial_params = nothing,
+        initial_trajectory = nothing, kwargs...
+    )
     if sampler.ancestor_sampling && !_has_transition_logpdf(model.ssm)
         throw(ArgumentError("ParticleGibbs with ancestor_sampling=true requires transition_logpdf on the state-space model; pass ancestor_sampling=false or provide transition_logpdf"))
     end
-    pf_init = BootstrapParticleFilter(; nparticles=sampler.nparticles,
-                                      resampling=sampler.resampling,
-                                      store_trajectories=true)
+    pf_init = BootstrapParticleFilter(;
+        nparticles = sampler.nparticles,
+        resampling = sampler.resampling,
+        store_trajectories = true
+    )
     y, θ, traj = if initial_trajectory !== nothing
         length(initial_trajectory) == length(model.ssm) ||
             throw(ArgumentError("initial_trajectory must have length $(length(model.ssm))"))
@@ -596,8 +652,10 @@ function AbstractMCMC.step(rng::AbstractRNG, model::ParticleGibbsModel,
         end
         (y0, _constrain(model.priors, y0), collect(initial_trajectory))
     else
-        y0, θ0, res0, _ = _pmmh_initial_draw(rng, PMMHModel(model.ssm, model.priors),
-                                             pf_init, initial_params)
+        y0, θ0, res0, _ = _pmmh_initial_draw(
+            rng, PMMHModel(model.ssm, model.priors),
+            pf_init, initial_params
+        )
         (y0, θ0, sample_trajectory(rng, res0))
     end
     lp = _pg_logposterior(model, y, traj)
@@ -608,13 +666,17 @@ function AbstractMCMC.step(rng::AbstractRNG, model::ParticleGibbsModel,
     return ParticleGibbsTransition(θ, lp, true, rec), state
 end
 
-function AbstractMCMC.step(rng::AbstractRNG, model::ParticleGibbsModel,
-                           sampler::ParticleGibbs, state::_PGState; kwargs...)
+function AbstractMCMC.step(
+        rng::AbstractRNG, model::ParticleGibbsModel,
+        sampler::ParticleGibbs, state::_PGState; kwargs...
+    )
     am = state.am
     θ_curr = _constrain(model.priors, am.y)
-    traj = csmc_step(rng, model.ssm, θ_curr, state.trajectory;
-                     nparticles=sampler.nparticles, resampling=sampler.resampling,
-                     ancestor_sampling=sampler.ancestor_sampling)
+    traj = csmc_step(
+        rng, model.ssm, θ_curr, state.trajectory;
+        nparticles = sampler.nparticles, resampling = sampler.resampling,
+        ancestor_sampling = sampler.ancestor_sampling
+    )
     state.trajectory = traj
 
     moved = false
@@ -653,26 +715,32 @@ function AbstractMCMC.step(rng::AbstractRNG, model::ParticleGibbsModel,
 end
 
 for C in (Any, MCMCSamples)
-    @eval function AbstractMCMC.bundle_samples(ts::Vector{<:ParticleGibbsTransition},
-                                               model::ParticleGibbsModel,
-                                               sampler::ParticleGibbs, state, ::Type{$C};
-                                               kwargs...)
+    @eval function AbstractMCMC.bundle_samples(
+            ts::Vector{<:ParticleGibbsTransition},
+            model::ParticleGibbsModel,
+            sampler::ParticleGibbs, state, ::Type{$C};
+            kwargs...
+        )
         recs = sampler.store_trajectories ? Any[t.record for t in ts] : Any[]
         return _bundle(ts, recs)
     end
 end
 
-function AbstractMCMC.bundle_samples(ts::Vector{<:ParticleGibbsTransition},
-                                     model::ParticleGibbsModel, sampler::ParticleGibbs,
-                                     state, ::Type{ParticleGibbsResult};
-                                     burnin::Union{Nothing,Integer}=nothing,
-                                     discard_initial::Integer=0, kwargs...)
+function AbstractMCMC.bundle_samples(
+        ts::Vector{<:ParticleGibbsTransition},
+        model::ParticleGibbsModel, sampler::ParticleGibbs,
+        state, ::Type{ParticleGibbsResult};
+        burnin::Union{Nothing, Integer} = nothing,
+        discard_initial::Integer = 0, kwargs...
+    )
     recs = sampler.store_trajectories ? Any[t.record for t in ts] : Any[]
     samples = _bundle(ts, recs)
     bi = burnin === nothing ? Int(discard_initial) : Int(burnin)
-    return ParticleGibbsResult(samples, recs, copy(samples.logdensity), samples.acceptance,
-                               _per_param_ess(samples), sampler.nparticles,
-                               sampler.ancestor_sampling, bi)
+    return ParticleGibbsResult(
+        samples, recs, copy(samples.logdensity), samples.acceptance,
+        _per_param_ess(samples), sampler.nparticles,
+        sampler.ancestor_sampling, bi
+    )
 end
 
 """
@@ -695,45 +763,57 @@ Jointly sample parameters and latent trajectories of `ssm` (or directly of a
 Particle Gibbs ([`ParticleGibbs`](@ref)) with Conditional SMC and optional
 ancestor sampling (PGAS). Returns a [`ParticleGibbsResult`](@ref).
 """
-function particle_gibbs_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel,
-                               priors::NamedTuple, niter::Integer; burnin::Integer=0,
-                               thinning::Integer=1, nparticles::Integer=50,
-                               ancestor_sampling::Bool=true, resampling::Symbol=:systematic,
-                               param_step=nothing, parameter_steps::Integer=1,
-                               proposal_cov=nothing, adapt_after::Integer=50,
-                               adapt_until::Union{Nothing,Integer}=nothing,
-                               init_scale::Real=0.1, epsilon::Real=1e-6,
-                               initial_params=nothing, initial_trajectory=nothing,
-                               store_trajectories::Bool=true)
+function particle_gibbs_sample(
+        rng::AbstractRNG, ssm::AbstractStateSpaceModel,
+        priors::NamedTuple, niter::Integer; burnin::Integer = 0,
+        thinning::Integer = 1, nparticles::Integer = 50,
+        ancestor_sampling::Bool = true, resampling::Symbol = :systematic,
+        param_step = nothing, parameter_steps::Integer = 1,
+        proposal_cov = nothing, adapt_after::Integer = 50,
+        adapt_until::Union{Nothing, Integer} = nothing,
+        init_scale::Real = 0.1, epsilon::Real = 1.0e-6,
+        initial_params = nothing, initial_trajectory = nothing,
+        store_trajectories::Bool = true
+    )
     niter >= 1 || throw(ArgumentError("niter must be at least 1, got $niter"))
     burnin >= 0 || throw(ArgumentError("burnin must be non-negative, got $burnin"))
     thinning >= 1 || throw(ArgumentError("thinning must be at least 1, got $thinning"))
     eff_adapt_until = if proposal_cov === nothing && adapt_until === nothing &&
-                         burnin >= adapt_after
+            burnin >= adapt_after
         Int(burnin)
     else
         adapt_until
     end
-    sampler = ParticleGibbs(; nparticles, ancestor_sampling, resampling, parameter_steps,
-                            proposal_cov, adapt_after, adapt_until=eff_adapt_until,
-                            init_scale, epsilon, store_trajectories)
+    sampler = ParticleGibbs(;
+        nparticles, ancestor_sampling, resampling, parameter_steps,
+        proposal_cov, adapt_after, adapt_until = eff_adapt_until,
+        init_scale, epsilon, store_trajectories
+    )
     model = ParticleGibbsModel(ssm, priors; param_step)
-    return sample(rng, model, sampler, Int(niter); chain_type=ParticleGibbsResult,
-                  discard_initial=Int(burnin), burnin=Int(burnin), thinning=Int(thinning),
-                  initial_params=initial_params, initial_trajectory=initial_trajectory,
-                  progress=false)
+    return sample(
+        rng, model, sampler, Int(niter); chain_type = ParticleGibbsResult,
+        discard_initial = Int(burnin), burnin = Int(burnin), thinning = Int(thinning),
+        initial_params = initial_params, initial_trajectory = initial_trajectory,
+        progress = false
+    )
 end
 
-function particle_gibbs_sample(rng::AbstractRNG, prob::CAProblem, obs,
-                               observations::AbstractVector, priors::NamedTuple,
-                               niter::Integer; obs_times=nothing, parameters=identity,
-                               init_state=nothing,
-                               alg::AbstractScheme=get(prob.kwargs, :alg, Synchronous()),
-                               backend::AbstractBackend=get(prob.kwargs, :backend,
-                                                            ArrayBackend(; threaded=false)),
-                               solve_kwargs::NamedTuple=NamedTuple(), kwargs...)
-    ssm = CAStateSpaceModel(prob, obs, observations; obs_times, parameters, init_state,
-                            alg, backend, solve_kwargs)
+function particle_gibbs_sample(
+        rng::AbstractRNG, prob::CAProblem, obs,
+        observations::AbstractVector, priors::NamedTuple,
+        niter::Integer; obs_times = nothing, parameters = identity,
+        init_state = nothing,
+        alg::AbstractScheme = get(prob.kwargs, :alg, Synchronous()),
+        backend::AbstractBackend = get(
+            prob.kwargs, :backend,
+            ArrayBackend(; threaded = false)
+        ),
+        solve_kwargs::NamedTuple = NamedTuple(), kwargs...
+    )
+    ssm = CAStateSpaceModel(
+        prob, obs, observations; obs_times, parameters, init_state,
+        alg, backend, solve_kwargs
+    )
     return particle_gibbs_sample(rng, ssm, priors, niter; kwargs...)
 end
 
@@ -774,11 +854,13 @@ struct SMC2
     min_acceptance::Float64
     max_nx::Int
     epsilon::Float64
-    function SMC2(; ntheta::Integer=100, nx::Integer=50, ess_threshold::Real=0.5,
-                  nx_ess_threshold::Real=0.5, resampling::Symbol=:systematic,
-                  rejuvenation_steps::Integer=1, adapt_nx::Bool=true,
-                  min_acceptance::Real=0.2, max_nx::Union{Nothing,Integer}=nothing,
-                  epsilon::Real=1e-6)
+    function SMC2(;
+            ntheta::Integer = 100, nx::Integer = 50, ess_threshold::Real = 0.5,
+            nx_ess_threshold::Real = 0.5, resampling::Symbol = :systematic,
+            rejuvenation_steps::Integer = 1, adapt_nx::Bool = true,
+            min_acceptance::Real = 0.2, max_nx::Union{Nothing, Integer} = nothing,
+            epsilon::Real = 1.0e-6
+        )
         ntheta >= 2 || throw(ArgumentError("ntheta must be at least 2"))
         nx >= 2 || throw(ArgumentError("nx must be at least 2"))
         0 <= ess_threshold <= 1 ||
@@ -793,15 +875,19 @@ struct SMC2
         mnx = max_nx === nothing ? 4 * Int(nx) : Int(max_nx)
         mnx >= nx || throw(ArgumentError("max_nx ($mnx) must be at least nx ($nx)"))
         epsilon > 0 || throw(ArgumentError("epsilon must be positive"))
-        return new(Int(ntheta), Int(nx), Float64(ess_threshold), Float64(nx_ess_threshold),
-                   resampling, Int(rejuvenation_steps), adapt_nx, Float64(min_acceptance),
-                   mnx, Float64(epsilon))
+        return new(
+            Int(ntheta), Int(nx), Float64(ess_threshold), Float64(nx_ess_threshold),
+            resampling, Int(rejuvenation_steps), adapt_nx, Float64(min_acceptance),
+            mnx, Float64(epsilon)
+        )
     end
 end
 
 function Base.show(io::IO, a::SMC2)
-    return print(io, "SMC2(ntheta=", a.ntheta, ", nx=", a.nx, ", resampling=:",
-                 a.resampling, ", adapt_nx=", a.adapt_nx, ")")
+    return print(
+        io, "SMC2(ntheta=", a.ntheta, ", nx=", a.nx, ", resampling=:",
+        a.resampling, ", adapt_nx=", a.adapt_nx, ")"
+    )
 end
 
 """
@@ -850,10 +936,12 @@ end
 Base.length(r::SMC2Result) = size(r.values, 1)
 function Base.show(io::IO, r::SMC2Result)
     ess_final = isempty(r.ess) ? 0.0 : last(r.ess)
-    return print(io, "SMC2Result: ", length(r), " parameter particles for ",
-                 join(r.names, ", "), "; log evidence ",
-                 round(r.logevidence; sigdigits=4), ", final ESS ",
-                 round(ess_final; digits=1))
+    return print(
+        io, "SMC2Result: ", length(r), " parameter particles for ",
+        join(r.names, ", "), "; log evidence ",
+        round(r.logevidence; sigdigits = 4), ", final ESS ",
+        round(ess_final; digits = 1)
+    )
 end
 
 function _weighted_mean_cov(Y::Vector{Vector{Float64}}, w::Vector{Float64})
@@ -874,8 +962,10 @@ function _weighted_mean_cov(Y::Vector{Vector{Float64}}, w::Vector{Float64})
     return μ, Σ
 end
 
-function _smc2_summary_fields(names::Vector{Symbol}, vals::Matrix{Float64},
-                              w::Vector{Float64}, quantiles)
+function _smc2_summary_fields(
+        names::Vector{Symbol}, vals::Matrix{Float64},
+        w::Vector{Float64}, quantiles
+    )
     d = length(names)
     sw = sum(w)
     if !(sw > 0 && isfinite(sw))
@@ -894,8 +984,14 @@ function _smc2_summary_fields(names::Vector{Symbol}, vals::Matrix{Float64},
         end
     end
     mean_nt = NamedTuple{Tuple(names)}(Tuple(means))
-    q_nt = NamedTuple{Tuple(names)}(Tuple([_weighted_quantile(@view(vals[:, j]), wn, q)
-                                           for q in quantiles] for j in 1:d))
+    q_nt = NamedTuple{Tuple(names)}(
+        Tuple(
+            [
+                _weighted_quantile(@view(vals[:, j]), wn, q)
+                    for q in quantiles
+            ] for j in 1:d
+        )
+    )
     return mean_nt, C, q_nt
 end
 
@@ -922,10 +1018,12 @@ parameter particles are resampled and rejuvenated via PMMH moves targeting
 ``p(\\theta \\mid y_{1:t})`` (with optional automatic `nx` doubling via
 exchange importance sampling). Returns an [`SMC2Result`](@ref).
 """
-function smc2_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::NamedTuple,
-                     alg::SMC2; quantiles=(0.025, 0.5, 0.975))
+function smc2_sample(
+        rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::NamedTuple,
+        alg::SMC2; quantiles = (0.025, 0.5, 0.975)
+    )
     _check_priors(priors)
-    pnames = collect(keys(priors))
+    pnames = collect(Symbol, keys(priors))
     d = length(pnames)
     M = alg.ntheta
     T = length(ssm)
@@ -951,24 +1049,23 @@ function smc2_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::Nam
     nx_history = Vector{Int}(undef, T)
 
     nx = alg.nx
-    inner_pfs = nothing
+    st1, Δℓ1 = _init_inner_pf(rng, ssm, thetas[1], nx)
+    inner_pfs = Vector{typeof(st1)}(undef, M)
+    inner_pfs[1] = st1
     Δℓs = Vector{Float64}(undef, M)
+    Δℓs[1] = Δℓ1
+    for m in 2:M
+        inner_pfs[m], Δℓs[m] = _init_inner_pf(rng, ssm, thetas[m], nx)
+    end
 
     for t in 1:T
         nx_history[t] = nx
-        if t == 1
-            st1, Δℓ1 = _init_inner_pf(rng, ssm, thetas[1], nx)
-            pfs = Vector{typeof(st1)}(undef, M)
-            pfs[1] = st1
-            Δℓs[1] = Δℓ1
-            for m in 2:M
-                pfs[m], Δℓs[m] = _init_inner_pf(rng, ssm, thetas[m], nx)
-            end
-            inner_pfs = pfs
-        else
+        if t > 1
             for m in 1:M
-                Δℓs[m], _, _ = _advance_inner_pf!(rng, inner_pfs[m], ssm, thetas[m], t,
-                                                  alg.resampling, alg.nx_ess_threshold)
+                Δℓs[m], _, _ = _advance_inner_pf!(
+                    rng, inner_pfs[m], t, alg.resampling,
+                    alg.nx_ess_threshold
+                )
             end
         end
 
@@ -997,8 +1094,10 @@ function smc2_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::Nam
             anc = _resample(rng, W, alg.resampling)
             new_y = [copy(y_thetas[a]) for a in anc]
             new_θ = [thetas[a] for a in anc]
-            new_pfs = [_clone_inner_pf(inner_pfs[a], ssm, new_θ[m])
-                       for (m, a) in enumerate(anc)]
+            new_pfs = [
+                _clone_inner_pf(inner_pfs[a], ssm, new_θ[m])
+                    for (m, a) in enumerate(anc)
+            ]
             y_thetas = new_y
             thetas = new_θ
             inner_pfs = new_pfs
@@ -1016,8 +1115,10 @@ function smc2_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::Nam
                     lpu_prop = _logprior_unconstrained(priors, y_prop)
                     isfinite(lpu_prop) || continue
                     θ_prop = _constrain(priors, y_prop)
-                    pf_prop = _run_inner_pf_until(rng, ssm, θ_prop, t, nx, alg.resampling,
-                                                  alg.nx_ess_threshold)
+                    pf_prop = _run_inner_pf_until(
+                        rng, ssm, θ_prop, t, nx, alg.resampling,
+                        alg.nx_ess_threshold
+                    )
                     isfinite(pf_prop.loglik) || continue
                     lp_prop = lpu_prop + pf_prop.loglik
                     if isfinite(lp_prop) && log(rand(rng)) < lp_prop - lp_curr
@@ -1039,8 +1140,10 @@ function smc2_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::Nam
                 ex_pfs = similar(inner_pfs)
                 logW_ex = Vector{Float64}(undef, M)
                 for m in 1:M
-                    pf_new = _run_inner_pf_until(rng, ssm, thetas[m], t, nx_new,
-                                                 alg.resampling, alg.nx_ess_threshold)
+                    pf_new = _run_inner_pf_until(
+                        rng, ssm, thetas[m], t, nx_new,
+                        alg.resampling, alg.nx_ess_threshold
+                    )
                     ex_pfs[m] = pf_new
                     if isfinite(pf_new.loglik) && isfinite(inner_pfs[m].loglik)
                         logW_ex[m] = logW[m] + (pf_new.loglik - inner_pfs[m].loglik)
@@ -1063,36 +1166,52 @@ function smc2_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::Nam
         vals[m, j] = Float64(thetas[m][j])
     end
     mean_nt, cov_mat, q_nt = _smc2_summary_fields(pnames, vals, W, quantiles)
-    return SMC2Result(pnames, vals, W, logevidence, inc_logevidence, ess_trace, rej_times,
-                      acc_rates, nx_history, mean_nt, cov_mat, q_nt)
+    return SMC2Result(
+        pnames, vals, W, logevidence, inc_logevidence, ess_trace, rej_times,
+        acc_rates, nx_history, mean_nt, cov_mat, q_nt
+    )
 end
 
-function smc2_sample(rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::NamedTuple;
-                     quantiles=(0.025, 0.5, 0.975), kwargs...)
+function smc2_sample(
+        rng::AbstractRNG, ssm::AbstractStateSpaceModel, priors::NamedTuple;
+        quantiles = (0.025, 0.5, 0.975), kwargs...
+    )
     return smc2_sample(rng, ssm, priors, SMC2(; kwargs...); quantiles)
 end
 
-function smc2_sample(rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
-                     priors::NamedTuple, smc2::SMC2; obs_times=nothing,
-                     parameters=identity, init_state=nothing,
-                     alg::AbstractScheme=get(prob.kwargs, :alg, Synchronous()),
-                     backend::AbstractBackend=get(prob.kwargs, :backend,
-                                                  ArrayBackend(; threaded=false)),
-                     solve_kwargs::NamedTuple=NamedTuple(),
-                     quantiles=(0.025, 0.5, 0.975))
-    ssm = CAStateSpaceModel(prob, obs, observations; obs_times, parameters, init_state,
-                            alg, backend, solve_kwargs)
+function smc2_sample(
+        rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
+        priors::NamedTuple, smc2::SMC2; obs_times = nothing,
+        parameters = identity, init_state = nothing,
+        alg::AbstractScheme = get(prob.kwargs, :alg, Synchronous()),
+        backend::AbstractBackend = get(
+            prob.kwargs, :backend,
+            ArrayBackend(; threaded = false)
+        ),
+        solve_kwargs::NamedTuple = NamedTuple(),
+        quantiles = (0.025, 0.5, 0.975)
+    )
+    ssm = CAStateSpaceModel(
+        prob, obs, observations; obs_times, parameters, init_state,
+        alg, backend, solve_kwargs
+    )
     return smc2_sample(rng, ssm, priors, smc2; quantiles)
 end
 
-function smc2_sample(rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
-                     priors::NamedTuple; obs_times=nothing, parameters=identity,
-                     init_state=nothing,
-                     alg::AbstractScheme=get(prob.kwargs, :alg, Synchronous()),
-                     backend::AbstractBackend=get(prob.kwargs, :backend,
-                                                  ArrayBackend(; threaded=false)),
-                     solve_kwargs::NamedTuple=NamedTuple(), quantiles=(0.025, 0.5, 0.975),
-                     kwargs...)
-    return smc2_sample(rng, prob, obs, observations, priors, SMC2(; kwargs...); obs_times,
-                       parameters, init_state, alg, backend, solve_kwargs, quantiles)
+function smc2_sample(
+        rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
+        priors::NamedTuple; obs_times = nothing, parameters = identity,
+        init_state = nothing,
+        alg::AbstractScheme = get(prob.kwargs, :alg, Synchronous()),
+        backend::AbstractBackend = get(
+            prob.kwargs, :backend,
+            ArrayBackend(; threaded = false)
+        ),
+        solve_kwargs::NamedTuple = NamedTuple(), quantiles = (0.025, 0.5, 0.975),
+        kwargs...
+    )
+    return smc2_sample(
+        rng, prob, obs, observations, priors, SMC2(; kwargs...); obs_times,
+        parameters, init_state, alg, backend, solve_kwargs, quantiles
+    )
 end

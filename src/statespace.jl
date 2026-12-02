@@ -16,7 +16,9 @@ observation functions, and [`CAStateSpaceModel`](@ref) for a
 """
 abstract type AbstractStateSpaceModel end
 
-Base.length(m::AbstractStateSpaceModel) = length(m.observations)
+Base.length(m::AbstractStateSpaceModel) = Int(length(m.observations))
+
+abstract type _AbstractFilterContext end
 
 function _resolve_observation(obs::Observation, θ)
     return obs
@@ -55,13 +57,15 @@ duplicating observation models.
   log-likelihoods. When `obs_times` is omitted and `length(states) == length(ys) + 1`,
   `ys` is aligned with `states[2:end]` (observations after the initial state).
 """
-function ca_loglikelihood(prob::CAProblem, sol::CASolution; p=prob.p, alg=sol.alg)
+function ca_loglikelihood(prob::CAProblem, sol::CASolution; p = prob.p, alg = sol.alg)
     return Float64(path_logpdf(prob, sol; p, alg))
 end
 
-function ca_loglikelihood(prob::CAProblem, states::AbstractVector;
-                          t0::Integer=prob.tspan[1],
-                          p=prob.p, alg::AbstractScheme=Synchronous())
+function ca_loglikelihood(
+        prob::CAProblem, states::AbstractVector;
+        t0::Integer = prob.tspan[1],
+        p = prob.p, alg::AbstractScheme = Synchronous()
+    )
     return Float64(path_logpdf(prob, states; t0, p, alg))
 end
 
@@ -84,9 +88,11 @@ function ca_loglikelihood(obs, ys::AbstractVector, states::AbstractVector, θ::N
     return ca_loglikelihood(_resolve_observation(obs, θ), ys, states)
 end
 
-function ca_loglikelihood(prob::CAProblem, sol::CASolution, obs, ys::AbstractVector;
-                          p=prob.p, alg=sol.alg, obs_times=nothing,
-                          include_path::Bool=true)
+function ca_loglikelihood(
+        prob::CAProblem, sol::CASolution, obs, ys::AbstractVector;
+        p = prob.p, alg = sol.alg, obs_times = nothing,
+        include_path::Bool = true
+    )
     isempty(ys) && throw(ArgumentError("ys must be non-empty"))
     obs_obj = obs isa Observation ? obs : _resolve_observation(obs, p)
     ll = include_path ? Float64(path_logpdf(prob, sol; p, alg)) : 0.0
@@ -110,9 +116,11 @@ function ca_loglikelihood(prob::CAProblem, sol::CASolution, obs, ys::AbstractVec
     return throw(ArgumentError("cannot align $(length(ys)) observations with $(length(sol.u)) saved states; pass obs_times explicitly"))
 end
 
-function ca_loglikelihood(prob::CAProblem, states::AbstractVector, obs, ys::AbstractVector;
-                          t0::Integer=prob.tspan[1], p=prob.p,
-                          alg::AbstractScheme=Synchronous(), include_path::Bool=true)
+function ca_loglikelihood(
+        prob::CAProblem, states::AbstractVector, obs, ys::AbstractVector;
+        t0::Integer = prob.tspan[1], p = prob.p,
+        alg::AbstractScheme = Synchronous(), include_path::Bool = true
+    )
     isempty(ys) && throw(ArgumentError("ys must be non-empty"))
     obs_obj = obs isa Observation ? obs : _resolve_observation(obs, p)
     ll = include_path ? Float64(path_logpdf(prob, states; t0, p, alg)) : 0.0
@@ -146,21 +154,27 @@ observed series `observations` (length ``T``):
   also enables automatic Metropolis-Hastings parameter updates inside
   [`ParticleGibbs`](@ref).
 """
-struct StateSpaceModel{I,Tr,O,Y<:AbstractVector,IL,TL} <: AbstractStateSpaceModel
+struct StateSpaceModel{I, Tr, O, Y <: AbstractVector, IL, TL} <: AbstractStateSpaceModel
     init::I
     transition::Tr
     obs_logpdf::O
     observations::Y
     init_logpdf::IL
     transition_logpdf::TL
-    function StateSpaceModel(init, transition, obs_logpdf, observations::AbstractVector;
-                             init_logpdf=nothing, transition_logpdf=nothing)
+    function StateSpaceModel(
+            init, transition, obs_logpdf, observations::AbstractVector;
+            init_logpdf = nothing, transition_logpdf = nothing
+        )
         isempty(observations) && throw(ArgumentError("observations must be non-empty"))
-        return new{typeof(init),typeof(transition),typeof(obs_logpdf),typeof(observations),
-                   typeof(init_logpdf),typeof(transition_logpdf)}(init, transition,
-                                                                  obs_logpdf, observations,
-                                                                  init_logpdf,
-                                                                  transition_logpdf)
+        return new{
+            typeof(init), typeof(transition), typeof(obs_logpdf), typeof(observations),
+            typeof(init_logpdf), typeof(transition_logpdf),
+        }(
+            init, transition,
+            obs_logpdf, observations,
+            init_logpdf,
+            transition_logpdf
+        )
     end
 end
 
@@ -176,24 +190,35 @@ function CellularAutomataCore.observation_logpdf(m::StateSpaceModel, y, x, θ, t
     return Float64(m.obs_logpdf(y, x, θ, Int(t)))
 end
 
-_filter_context(::StateSpaceModel, θ) = nothing
-_init_particle(rng::AbstractRNG, m::StateSpaceModel, θ, ::Any) = m.init(rng, θ)
-function _transition_particle(rng::AbstractRNG, m::StateSpaceModel, x_prev, θ, t::Int,
-                              ::Any)
-    return m.transition(rng, x_prev, θ, t)
+struct _SSMFilterContext{M <: StateSpaceModel, Θ} <: _AbstractFilterContext
+    model::M
+    θ::Θ
 end
-function _step_obs_logpdf(m::StateSpaceModel, x, θ, t::Int, ::Any)
-    return observation_logpdf(m, m.observations[t], x, θ, t)
+
+_filter_context(m::StateSpaceModel, θ) = _SSMFilterContext(m, θ)
+_init_particle(rng::AbstractRNG, ctx::_SSMFilterContext) = ctx.model.init(rng, ctx.θ)
+function _transition_particle(rng::AbstractRNG, ctx::_SSMFilterContext, x_prev, t::Int)
+    return ctx.model.transition(rng, x_prev, ctx.θ, t)
+end
+function _step_obs_logpdf(ctx::_SSMFilterContext, x, t::Int)
+    m = ctx.model
+    return observation_logpdf(m, m.observations[t], x, ctx.θ, t)
 end
 _has_transition_logpdf(m::StateSpaceModel) = m.transition_logpdf !== nothing
 function _has_joint_logpdf(m::StateSpaceModel)
     return m.init_logpdf !== nothing && m.transition_logpdf !== nothing
 end
-function _init_logpdf(m::StateSpaceModel, x1, θ, ::Any)
-    return Float64(m.init_logpdf(x1, θ))
+function _init_logpdf(ctx::_SSMFilterContext, x1)
+    fn = ctx.model.init_logpdf
+    fn === nothing &&
+        throw(ArgumentError("init_logpdf is not defined on this StateSpaceModel"))
+    return Float64(fn(x1, ctx.θ))
 end
-function _step_transition_logpdf(m::StateSpaceModel, x_prev, x_curr, θ, t::Int, ::Any)
-    return Float64(m.transition_logpdf(x_prev, x_curr, θ, t))
+function _step_transition_logpdf(ctx::_SSMFilterContext, x_prev, x_curr, t::Int)
+    fn = ctx.model.transition_logpdf
+    fn === nothing &&
+        throw(ArgumentError("transition_logpdf is not defined on this StateSpaceModel"))
+    return Float64(fn(x_prev, x_curr, ctx.θ, t))
 end
 
 # ------------------------------------------------------------------ CAStateSpaceModel
@@ -231,9 +256,11 @@ computed via `CellularAutomataCore.transition_logpdf`, enabling ancestor
 sampling ([`ParticleGibbs`](@ref)) and automatic Metropolis-Hastings parameter
 updates with no extra user code.
 """
-struct CAStateSpaceModel{Pr<:CAProblem,Ob,Y<:AbstractVector,OT<:AbstractVector,Pf,Is,
-                         Alg<:AbstractScheme,B<:AbstractBackend,SK<:NamedTuple} <:
-       AbstractStateSpaceModel
+struct CAStateSpaceModel{
+        Pr <: CAProblem, Ob, Y <: AbstractVector, OT <: AbstractVector, Pf, Is,
+        Alg <: AbstractScheme, B <: AbstractBackend, SK <: NamedTuple,
+    } <:
+    AbstractStateSpaceModel
     prob::Pr
     observation::Ob
     observations::Y
@@ -243,12 +270,16 @@ struct CAStateSpaceModel{Pr<:CAProblem,Ob,Y<:AbstractVector,OT<:AbstractVector,P
     alg::Alg
     backend::B
     solve_kwargs::SK
-    function CAStateSpaceModel(prob::CAProblem, observation, observations::AbstractVector;
-                               obs_times=nothing, parameters=identity, init_state=nothing,
-                               alg::AbstractScheme=get(prob.kwargs, :alg, Synchronous()),
-                               backend::AbstractBackend=get(prob.kwargs, :backend,
-                                                            ArrayBackend(; threaded=false)),
-                               solve_kwargs::NamedTuple=NamedTuple())
+    function CAStateSpaceModel(
+            prob::CAProblem, observation, observations::AbstractVector;
+            obs_times = nothing, parameters = identity, init_state = nothing,
+            alg::AbstractScheme = get(prob.kwargs, :alg, Synchronous()),
+            backend::AbstractBackend = get(
+                prob.kwargs, :backend,
+                ArrayBackend(; threaded = false)
+            ),
+            solve_kwargs::NamedTuple = NamedTuple()
+        )
         isempty(observations) && throw(ArgumentError("observations must be non-empty"))
         supports(backend, alg) ||
             throw(ArgumentError("backend $(typeof(backend)) does not support scheme $(typeof(alg))"))
@@ -276,16 +307,22 @@ struct CAStateSpaceModel{Pr<:CAProblem,Ob,Y<:AbstractVector,OT<:AbstractVector,P
                 Int.(ts)
             end
         end
-        return new{typeof(prob),typeof(observation),typeof(observations),typeof(times),
-                   typeof(parameters),typeof(init_state),typeof(alg),typeof(backend),
-                   typeof(solve_kwargs)}(prob, observation, observations, times, parameters,
-                                         init_state, alg, backend, solve_kwargs)
+        return new{
+            typeof(prob), typeof(observation), typeof(observations), typeof(times),
+            typeof(parameters), typeof(init_state), typeof(alg), typeof(backend),
+            typeof(solve_kwargs),
+        }(
+            prob, observation, observations, times, parameters,
+            init_state, alg, backend, solve_kwargs
+        )
     end
 end
 
 function Base.show(io::IO, m::CAStateSpaceModel)
-    return print(io, "CAStateSpaceModel(", m.prob.rule, ", ", length(m), " steps, ",
-                 m.alg, ")")
+    return print(
+        io, "CAStateSpaceModel(", m.prob.rule, ", ", length(m), " steps, ",
+        m.alg, ")"
+    )
 end
 
 function CellularAutomataCore.observation_logpdf(m::CAStateSpaceModel, y, x, θ, t::Integer)
@@ -293,7 +330,9 @@ function CellularAutomataCore.observation_logpdf(m::CAStateSpaceModel, y, x, θ,
     return Float64(observation_logpdf(_resolve_observation(m.observation, θ), y, x))
 end
 
-struct _CAFilterContext{P,Ob,Buf}
+struct _CAFilterContext{M <: CAStateSpaceModel, Θ, P, Ob, Buf} <: _AbstractFilterContext
+    model::M
+    θ::Θ
     p::P
     obs::Ob
     buf::Buf
@@ -304,49 +343,57 @@ function _filter_context(m::CAStateSpaceModel, θ)
     p = m.parameters(θ)
     obs_obj = _resolve_observation(m.observation, θ)
     fast = !(m.alg isa Gillespie) && !haskey(m.prob.kwargs, :callback) &&
-           isempty(m.solve_kwargs)
+        isempty(m.solve_kwargs)
     buf = fast ? allocate_state(m.backend, m.prob, m.alg) : nothing
-    return _CAFilterContext(p, obs_obj, buf, fast)
+    return _CAFilterContext(m, θ, p, obs_obj, buf, fast)
 end
 
-function _ca_advance_interval(rng::AbstractRNG, m::CAStateSpaceModel, x_prev, t_start,
-                              t_end, ctx::_CAFilterContext)
+function _ca_advance_interval(
+        rng::AbstractRNG, ctx::_CAFilterContext, x_prev, t_start,
+        t_end
+    )
     t_end == t_start && return _copy_ca_state(x_prev)
+    m = ctx.model
     seed = rand(rng, UInt64)
-    if ctx.fast
-        set_state!(m.backend, ctx.buf, x_prev)
-        prob_s = remake(m.prob; seed=seed)
+    buf = ctx.buf
+    if ctx.fast && buf !== nothing
+        set_state!(m.backend, buf, x_prev)
+        prob_s = remake(m.prob; seed = seed)
         for t in Int(t_start):(Int(t_end) - 1)
-            advance!(m.backend, ctx.buf, prob_s, m.alg, ctx.p, t)
+            advance!(m.backend, buf, prob_s, m.alg, ctx.p, t)
         end
-        return current_state(m.backend, ctx.buf)
+        return current_state(m.backend, buf)
     end
-    prob_s = remake(m.prob; u0=x_prev, tspan=(t_start, t_end), p=ctx.p, seed=seed)
-    sol = solve(prob_s, m.alg; backend=m.backend, save_everystep=false, save_start=false,
-                save_end=true, m.solve_kwargs...)
+    prob_s = remake(m.prob; u0 = x_prev, tspan = (t_start, t_end), p = ctx.p, seed = seed)
+    sol = solve(
+        prob_s, m.alg; backend = m.backend, save_everystep = false, save_start = false,
+        save_end = true, m.solve_kwargs...
+    )
     return final_state(sol)
 end
 
-function _init_particle(rng::AbstractRNG, m::CAStateSpaceModel, θ, ctx::_CAFilterContext)
-    u0 = m.init_state === nothing ? m.prob.u0 : m.init_state(rng, θ)
-    return _ca_advance_interval(rng, m, u0, m.prob.tspan[1], m.obs_times[1], ctx)
+function _init_particle(rng::AbstractRNG, ctx::_CAFilterContext)
+    m = ctx.model
+    init_fn = m.init_state
+    u0 = init_fn === nothing ? m.prob.u0 : init_fn(rng, ctx.θ)
+    return _ca_advance_interval(rng, ctx, u0, m.prob.tspan[1], m.obs_times[1])
 end
 
-function _transition_particle(rng::AbstractRNG, m::CAStateSpaceModel, x_prev, θ, t::Int,
-                              ctx::_CAFilterContext)
-    return _ca_advance_interval(rng, m, x_prev, m.obs_times[t - 1], m.obs_times[t], ctx)
+function _transition_particle(rng::AbstractRNG, ctx::_CAFilterContext, x_prev, t::Int)
+    m = ctx.model
+    return _ca_advance_interval(rng, ctx, x_prev, m.obs_times[t - 1], m.obs_times[t])
 end
 
-function _step_obs_logpdf(m::CAStateSpaceModel, x, θ, t::Int, ctx::_CAFilterContext)
-    y = m.observations[t]
+function _step_obs_logpdf(ctx::_CAFilterContext, x, t::Int)
+    y = ctx.model.observations[t]
     y === nothing && return 0.0
     return Float64(observation_logpdf(ctx.obs, y, x))
 end
 
 function _has_transition_logpdf(m::CAStateSpaceModel)
-    m.alg isa Union{Synchronous,Stochastic} || return false
+    m.alg isa Union{Synchronous, Stochastic} || return false
     haskey(m.prob.kwargs, :callback) && return false
-    m.prob.rule isa Union{BlockRule,EventRule,LocalRule} && return false
+    m.prob.rule isa Union{BlockRule, EventRule, LocalRule} && return false
     for i in 2:length(m.obs_times)
         m.obs_times[i] - m.obs_times[i - 1] == 1 || return false
     end
@@ -360,31 +407,36 @@ function _has_joint_logpdf(m::CAStateSpaceModel)
     return d0 == 0 || d0 == 1
 end
 
-function _init_logpdf(m::CAStateSpaceModel, x1, θ, ctx::_CAFilterContext)
+function _init_logpdf(ctx::_CAFilterContext, x1)
+    m = ctx.model
     t0 = Int(m.prob.tspan[1])
     if Int(m.obs_times[1]) == t0
         return x1 == m.prob.u0 ? 0.0 : -Inf
     end
-    return Float64(transition_logpdf(m.prob, m.prob.u0, x1, t0; p=ctx.p, alg=m.alg))
+    return Float64(transition_logpdf(m.prob, m.prob.u0, x1, t0; p = ctx.p, alg = m.alg))
 end
 
-function _step_transition_logpdf(m::CAStateSpaceModel, x_prev, x_curr, θ, t::Int,
-                                 ctx::_CAFilterContext)
-    return Float64(transition_logpdf(m.prob, x_prev, x_curr, Int(m.obs_times[t - 1]);
-                                     p=ctx.p, alg=m.alg))
+function _step_transition_logpdf(ctx::_CAFilterContext, x_prev, x_curr, t::Int)
+    m = ctx.model
+    return Float64(
+        transition_logpdf(
+            m.prob, x_prev, x_curr, Int(m.obs_times[t - 1]);
+            p = ctx.p, alg = m.alg
+        )
+    )
 end
 
 function _joint_logpdf(m::AbstractStateSpaceModel, xs::AbstractVector, θ)
     ctx = _filter_context(m, θ)
-    ll = _init_logpdf(m, xs[1], θ, ctx)
+    ll = _init_logpdf(ctx, xs[1])
     (ll == -Inf || isnan(ll)) && return -Inf
-    obs1 = _step_obs_logpdf(m, xs[1], θ, 1, ctx)
+    obs1 = _step_obs_logpdf(ctx, xs[1], 1)
     (obs1 == -Inf || isnan(obs1)) && return -Inf
     ll += obs1
     for t in 2:length(m)
-        tl = _step_transition_logpdf(m, xs[t - 1], xs[t], θ, t, ctx)
+        tl = _step_transition_logpdf(ctx, xs[t - 1], xs[t], t)
         (tl == -Inf || isnan(tl)) && return -Inf
-        ol = _step_obs_logpdf(m, xs[t], θ, t, ctx)
+        ol = _step_obs_logpdf(ctx, xs[t], t)
         (ol == -Inf || isnan(ol)) && return -Inf
         ll += tl + ol
     end

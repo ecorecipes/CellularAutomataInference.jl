@@ -117,8 +117,10 @@ end
 
 # Exact conditional resampling given that particle 1 has ancestor `anchor`
 # (Chopin & Singh 2015): preserves invariance of CSMC and PGAS for all three schemes.
-function _conditional_resample(rng::AbstractRNG, w::AbstractVector{Float64}, anchor::Int,
-                               method::Symbol)
+function _conditional_resample(
+        rng::AbstractRNG, w::AbstractVector{Float64}, anchor::Int,
+        method::Symbol
+    )
     N = length(w)
     last_pos = findlast(>(0), w)
     last_pos === nothing && throw(ArgumentError("cannot resample from all-zero weights"))
@@ -189,10 +191,12 @@ struct BootstrapParticleFilter
     resampling::Symbol
     ess_threshold::Float64
     store_trajectories::Bool
-    function BootstrapParticleFilter(; nparticles::Integer=200,
-                                     resampling::Symbol=:systematic,
-                                     ess_threshold::Real=0.5,
-                                     store_trajectories::Bool=false)
+    function BootstrapParticleFilter(;
+            nparticles::Integer = 200,
+            resampling::Symbol = :systematic,
+            ess_threshold::Real = 0.5,
+            store_trajectories::Bool = false
+        )
         nparticles >= 1 || throw(ArgumentError("nparticles must be at least 1"))
         _check_resampling(resampling)
         0 <= ess_threshold <= 1 ||
@@ -202,8 +206,10 @@ struct BootstrapParticleFilter
 end
 
 function Base.show(io::IO, pf::BootstrapParticleFilter)
-    return print(io, "BootstrapParticleFilter(nparticles=", pf.nparticles, ", resampling=:",
-                 pf.resampling, ", ess_threshold=", pf.ess_threshold, ")")
+    return print(
+        io, "BootstrapParticleFilter(nparticles=", pf.nparticles, ", resampling=:",
+        pf.resampling, ", ess_threshold=", pf.ess_threshold, ")"
+    )
 end
 
 """
@@ -235,8 +241,8 @@ struct SMCResult{X}
     logweights::Vector{Float64}
     ess::Vector{Float64}
     resampled::BitVector
-    trajectories::Union{Nothing,Vector{Vector{X}}}
-    ancestors::Union{Nothing,Vector{Vector{Int}}}
+    trajectories::Union{Nothing, Vector{Vector{X}}}
+    ancestors::Union{Nothing, Vector{Vector{Int}}}
 end
 
 """
@@ -248,15 +254,17 @@ Return the unbiased log-marginal-likelihood estimate
 Distributions.loglikelihood(res::SMCResult) = res.loglikelihood
 
 function Base.show(io::IO, res::SMCResult)
-    return print(io, "SMCResult(", length(res.particles), " particles, ",
-                 length(res.ess), " steps, loglikelihood=",
-                 round(res.loglikelihood; sigdigits=5), ", final ESS=",
-                 round(isempty(res.ess) ? 0.0 : last(res.ess); digits=1), ")")
+    return print(
+        io, "SMCResult(", length(res.particles), " particles, ",
+        length(res.ess), " steps, loglikelihood=",
+        round(res.loglikelihood; sigdigits = 5), ", final ESS=",
+        round(isempty(res.ess) ? 0.0 : last(res.ess); digits = 1), ")"
+    )
 end
 
 # ------------------------------------------------------------------ incremental inner filter
 
-mutable struct _InnerPFState{X,Ctx}
+mutable struct _InnerPFState{X, Ctx <: _AbstractFilterContext}
     particles::Vector{X}
     logweights::Vector{Float64}
     weights::Vector{Float64}
@@ -268,28 +276,29 @@ end
 
 function _init_inner_pf(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ, nparticles::Int)
     ctx = _filter_context(ssm, θ)
-    x1 = _init_particle(rng, ssm, θ, ctx)
+    x1 = _init_particle(rng, ctx)
     X = typeof(x1)
     particles = Vector{X}(undef, nparticles)
     particles[1] = x1
     for i in 2:nparticles
-        particles[i] = _init_particle(rng, ssm, θ, ctx)
+        particles[i] = _init_particle(rng, ctx)
     end
     lw = Vector{Float64}(undef, nparticles)
     w = Vector{Float64}(undef, nparticles)
     log_inv_N = -log(nparticles)
     for i in 1:nparticles
-        lw[i] = log_inv_N + _safe_logpdf(_step_obs_logpdf(ssm, particles[i], θ, 1, ctx))
+        lw[i] = log_inv_N + _safe_logpdf(_step_obs_logpdf(ctx, particles[i], 1))
     end
     Δℓ = _normalise_logweights!(w, lw)
     ess = isfinite(Δℓ) ? _ess(w) : 0.0
-    st = _InnerPFState{X,typeof(ctx)}(particles, lw, w, Δℓ, ess, 1, ctx)
+    st = _InnerPFState{X, typeof(ctx)}(particles, lw, w, Δℓ, ess, 1, ctx)
     return st, Δℓ
 end
 
-function _advance_inner_pf!(rng::AbstractRNG, st::_InnerPFState{X},
-                            ssm::AbstractStateSpaceModel, θ, t::Int, resampling::Symbol,
-                            ess_threshold::Float64) where {X}
+function _advance_inner_pf!(
+        rng::AbstractRNG, st::_InnerPFState{X}, t::Int,
+        resampling::Symbol, ess_threshold::Float64
+    ) where {X}
     N = length(st.particles)
     if !isfinite(st.loglik)
         st.step = t
@@ -298,16 +307,14 @@ function _advance_inner_pf!(rng::AbstractRNG, st::_InnerPFState{X},
     did_resample = ess_threshold >= 1.0 || st.ess < ess_threshold * N
     anc = did_resample ? _resample(rng, st.weights, resampling) : collect(1:N)
     new_particles = Vector{X}(undef, N)
+    ctx = st.ctx
     for i in 1:N
-        new_particles[i] = _transition_particle(rng, ssm, st.particles[anc[i]], θ, t,
-                                                st.ctx)
+        new_particles[i] = _transition_particle(rng, ctx, st.particles[anc[i]], t)
     end
     log_inv_N = -log(N)
     for i in 1:N
         pre = did_resample ? log_inv_N : st.logweights[i]
-        st.logweights[i] = pre +
-                           _safe_logpdf(_step_obs_logpdf(ssm, new_particles[i], θ, t,
-                                                         st.ctx))
+        st.logweights[i] = pre + _safe_logpdf(_step_obs_logpdf(ctx, new_particles[i], t))
     end
     Δℓ = _normalise_logweights!(st.weights, st.logweights)
     st.particles = new_particles
@@ -324,17 +331,21 @@ end
 
 function _clone_inner_pf(st::_InnerPFState{X}, ssm::AbstractStateSpaceModel, θ) where {X}
     ctx = _filter_context(ssm, θ)
-    return _InnerPFState{X,typeof(ctx)}(copy(st.particles), copy(st.logweights),
-                                        copy(st.weights), st.loglik, st.ess, st.step, ctx)
+    return _InnerPFState{X, typeof(ctx)}(
+        copy(st.particles), copy(st.logweights),
+        copy(st.weights), st.loglik, st.ess, st.step, ctx
+    )
 end
 
 # Run an inner particle filter from t = 1 to t_end (used by SMC² rejuvenation & exchange).
-function _run_inner_pf_until(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
-                             t_end::Int, nparticles::Int, resampling::Symbol,
-                             ess_threshold::Float64)
+function _run_inner_pf_until(
+        rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
+        t_end::Int, nparticles::Int, resampling::Symbol,
+        ess_threshold::Float64
+    )
     st, _ = _init_inner_pf(rng, ssm, θ, nparticles)
     for t in 2:t_end
-        _advance_inner_pf!(rng, st, ssm, θ, t, resampling, ess_threshold)
+        _advance_inner_pf!(rng, st, t, resampling, ess_threshold)
         isfinite(st.loglik) || break
     end
     return st
@@ -366,8 +377,10 @@ Returns an [`SMCResult`](@ref) whose [`loglikelihood`](@ref) is an unbiased
 estimator of ``p(y_{1:T} \\mid \\theta)`` on the probability scale for any
 `ess_threshold` in `[0, 1]` and any supported resampling scheme.
 """
-function smc_filter(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
-                    pf::BootstrapParticleFilter)
+function smc_filter(
+        rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
+        pf::BootstrapParticleFilter
+    )
     T = length(ssm)
     N = pf.nparticles
     inc_ll = fill(-Inf, T)
@@ -379,61 +392,83 @@ function smc_filter(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ,
     inc_ll[1] = Δℓ1
     ess_trace[1] = st.ess
 
-    trajs = pf.store_trajectories ? Vector{Vector{X}}(undef, T) : nothing
-    ancs = pf.store_trajectories ? Vector{Vector{Int}}(undef, T) : nothing
     if pf.store_trajectories
+        trajs = Vector{Vector{X}}(undef, T)
+        ancs = Vector{Vector{Int}}(undef, T)
         trajs[1] = copy(st.particles)
         ancs[1] = collect(1:N)
+    else
+        trajs = nothing
+        ancs = nothing
     end
 
     for t in 2:T
-        Δℓ, did_res, anc = _advance_inner_pf!(rng, st, ssm, θ, t, pf.resampling,
-                                              pf.ess_threshold)
+        Δℓ, did_res, anc = _advance_inner_pf!(rng, st, t, pf.resampling, pf.ess_threshold)
         inc_ll[t] = Δℓ
         ess_trace[t] = st.ess
         resampled[t] = did_res
-        if pf.store_trajectories
+        if trajs !== nothing && ancs !== nothing
             trajs[t] = copy(st.particles)
             ancs[t] = anc
         end
     end
 
-    return SMCResult{X}(st.loglik, inc_ll, st.particles, st.weights, st.logweights,
-                        ess_trace, resampled, trajs, ancs)
+    return SMCResult{X}(
+        st.loglik, inc_ll, st.particles, st.weights, st.logweights,
+        ess_trace, resampled, trajs, ancs
+    )
 end
 
-function smc_filter(rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ;
-                    nparticles::Integer=200, resampling::Symbol=:systematic,
-                    ess_threshold::Real=0.5, store_trajectories::Bool=false)
-    pf = BootstrapParticleFilter(; nparticles, resampling, ess_threshold,
-                                 store_trajectories)
+function smc_filter(
+        rng::AbstractRNG, ssm::AbstractStateSpaceModel, θ;
+        nparticles::Integer = 200, resampling::Symbol = :systematic,
+        ess_threshold::Real = 0.5, store_trajectories::Bool = false
+    )
+    pf = BootstrapParticleFilter(;
+        nparticles, resampling, ess_threshold,
+        store_trajectories
+    )
     return smc_filter(rng, ssm, θ, pf)
 end
 
-function smc_filter(rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
-                    θ, pf::BootstrapParticleFilter; obs_times=nothing, parameters=identity,
-                    init_state=nothing,
-                    alg::AbstractScheme=get(prob.kwargs, :alg, Synchronous()),
-                    backend::AbstractBackend=get(prob.kwargs, :backend,
-                                                 ArrayBackend(; threaded=false)),
-                    solve_kwargs::NamedTuple=NamedTuple())
-    ssm = CAStateSpaceModel(prob, obs, observations; obs_times, parameters, init_state,
-                            alg, backend, solve_kwargs)
+function smc_filter(
+        rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
+        θ, pf::BootstrapParticleFilter; obs_times = nothing, parameters = identity,
+        init_state = nothing,
+        alg::AbstractScheme = get(prob.kwargs, :alg, Synchronous()),
+        backend::AbstractBackend = get(
+            prob.kwargs, :backend,
+            ArrayBackend(; threaded = false)
+        ),
+        solve_kwargs::NamedTuple = NamedTuple()
+    )
+    ssm = CAStateSpaceModel(
+        prob, obs, observations; obs_times, parameters, init_state,
+        alg, backend, solve_kwargs
+    )
     return smc_filter(rng, ssm, θ, pf)
 end
 
-function smc_filter(rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
-                    θ=prob.p; obs_times=nothing, parameters=identity, init_state=nothing,
-                    alg::AbstractScheme=get(prob.kwargs, :alg, Synchronous()),
-                    backend::AbstractBackend=get(prob.kwargs, :backend,
-                                                 ArrayBackend(; threaded=false)),
-                    solve_kwargs::NamedTuple=NamedTuple(), nparticles::Integer=200,
-                    resampling::Symbol=:systematic, ess_threshold::Real=0.5,
-                    store_trajectories::Bool=false)
-    pf = BootstrapParticleFilter(; nparticles, resampling, ess_threshold,
-                                 store_trajectories)
-    return smc_filter(rng, prob, obs, observations, θ, pf; obs_times, parameters,
-                      init_state, alg, backend, solve_kwargs)
+function smc_filter(
+        rng::AbstractRNG, prob::CAProblem, obs, observations::AbstractVector,
+        θ = prob.p; obs_times = nothing, parameters = identity, init_state = nothing,
+        alg::AbstractScheme = get(prob.kwargs, :alg, Synchronous()),
+        backend::AbstractBackend = get(
+            prob.kwargs, :backend,
+            ArrayBackend(; threaded = false)
+        ),
+        solve_kwargs::NamedTuple = NamedTuple(), nparticles::Integer = 200,
+        resampling::Symbol = :systematic, ess_threshold::Real = 0.5,
+        store_trajectories::Bool = false
+    )
+    pf = BootstrapParticleFilter(;
+        nparticles, resampling, ess_threshold,
+        store_trajectories
+    )
+    return smc_filter(
+        rng, prob, obs, observations, θ, pf; obs_times, parameters,
+        init_state, alg, backend, solve_kwargs
+    )
 end
 
 """
@@ -452,17 +487,19 @@ with `store_trajectories=true`, by sampling a final particle index according to
 `res.weights` and tracing its ancestor genealogy back to ``t = 1``.
 """
 function sample_trajectory(rng::AbstractRNG, res::SMCResult{X}) where {X}
-    res.trajectories === nothing &&
+    trajs = res.trajectories
+    ancs = res.ancestors
+    (trajs === nothing || ancs === nothing) &&
         throw(ArgumentError("SMCResult has no stored trajectories; run smc_filter with store_trajectories=true"))
     isfinite(res.loglikelihood) ||
         throw(ArgumentError("cannot sample a trajectory from a collapsed SMCResult (loglikelihood = $(res.loglikelihood))"))
-    T = length(res.trajectories)
+    T = length(trajs)
     b = _draw_categorical(rng, res.weights)
     path = Vector{X}(undef, T)
-    path[T] = res.trajectories[T][b]
+    path[T] = trajs[T][b]
     for t in T:-1:2
-        b = res.ancestors[t][b]
-        path[t - 1] = res.trajectories[t - 1][b]
+        b = ancs[t][b]
+        path[t - 1] = trajs[t - 1][b]
     end
     return path
 end

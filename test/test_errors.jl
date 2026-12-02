@@ -2,7 +2,7 @@
 # `CellularAutomataInferenceError` and shows the offending names.
 function owned_exception_types(M)
     types = Type[]
-    for n in names(M; all=true)
+    for n in names(M; all = true)
         isdefined(M, n) || continue
         T = getglobal(M, n)
         T isa Type && T <: Exception && parentmodule(T) === M && push!(types, T)
@@ -19,6 +19,8 @@ end
     end
     e = SupportError("β", -1.0, "outside the prior")
     @test sprint(showerror, e) == "SupportError: β = -1.0: outside the prior"
-    @test occursin("at tolerance 0.2 (target 0.1)",
-                   sprint(showerror, ABCFailureError(0.2, 0.1)))
+    @test occursin(
+        "at tolerance 0.2 (target 0.1)",
+        sprint(showerror, ABCFailureError(0.2, 0.1))
+    )
 end

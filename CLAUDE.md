@@ -39,7 +39,7 @@ The shared bibliography lives in the development workspace that holds the packag
   PGAS), `SMC2` / `smc2_sample`.
 - `src/abc.jl`: `abc_smc`, `ABCPosterior`. `src/diagnostics.jl`: `effective_sample_size`, `rhat`,
   `posterior_summary`.
-- `test/`: one file per source file, `test_errors.jl`, `test_docstrings.jl`, `test_aqua.jl`; seeded RNGs only.
+- `test/`: one file per source file, `test_errors.jl`, `test_docstrings.jl`, `test_aqua.jl`, `test_jet.jl`; seeded RNGs only.
 
 ## Commands
 
@@ -55,7 +55,7 @@ julia --project=docs docs/make.jl --no-deploy                     # build docs l
 
 ## Style
 
-JuliaFormatter `yas`; docstrings on every exported name, which `test/test_docstrings.jl` enforces; the docs
+Formatted with `Runic.jl`; docstrings on every exported name, which `test/test_docstrings.jl` enforces; the docs
 build is strict (no `warnonly`), so a docstring left out of the manual or a broken `@ref` fails it; typed
 exceptions in `src/errors.jl` under `CellularAutomataInferenceError`, `ArgumentError` for invalid arguments
 and keywords; seeded RNGs only in tests; no emojis in code or docs.

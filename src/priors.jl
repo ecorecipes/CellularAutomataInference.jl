@@ -15,7 +15,7 @@ distributions from Distributions.jl. `θ` must have exactly the parameters of
 function logprior(priors::NamedTuple, θ::NamedTuple)
     _check_priors(priors)
     _check_names(priors, θ)
-    return sum(k -> Float64(logpdf(priors[k], θ[k])), keys(priors); init=0.0)
+    return sum(k -> Float64(logpdf(priors[k], θ[k])), keys(priors); init = 0.0)
 end
 
 """
@@ -101,8 +101,12 @@ function _check_start(priors::NamedTuple, θ0::NamedTuple)
     _check_names(priors, θ0)
     for k in keys(priors)
         _in_support(priors[k], θ0[k]) ||
-            throw(SupportError(string(k), θ0[k],
-                               "the starting value must lie strictly inside its prior's support"))
+            throw(
+            SupportError(
+                string(k), θ0[k],
+                "the starting value must lie strictly inside its prior's support"
+            )
+        )
     end
     return nothing
 end

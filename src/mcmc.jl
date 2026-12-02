@@ -16,12 +16,12 @@ density includes the log-Jacobian, so `logdensity` at `y` is the log posterior
 density of `y`. [`constrain`](@ref) and [`unconstrain`](@ref) convert between
 the scales. Wrap it in `AbstractMCMC.LogDensityModel` to sample it.
 """
-struct PosteriorDensity{F,P<:NamedTuple}
+struct PosteriorDensity{F, P <: NamedTuple}
     loglik::F
     priors::P
     function PosteriorDensity(loglik, priors::NamedTuple)
         _check_priors(priors)
-        return new{typeof(loglik),typeof(priors)}(loglik, priors)
+        return new{typeof(loglik), typeof(priors)}(loglik, priors)
     end
 end
 
@@ -78,12 +78,14 @@ of the prior.
 """
 struct AdaptiveMetropolis <: AbstractMCMC.AbstractSampler
     adapt_after::Int
-    adapt_until::Union{Nothing,Int}
+    adapt_until::Union{Nothing, Int}
     init_scale::Float64
     epsilon::Float64
-    function AdaptiveMetropolis(; adapt_after::Integer=200,
-                                adapt_until::Union{Nothing,Integer}=nothing,
-                                init_scale::Real=0.1, epsilon::Real=1e-6)
+    function AdaptiveMetropolis(;
+            adapt_after::Integer = 200,
+            adapt_until::Union{Nothing, Integer} = nothing,
+            init_scale::Real = 0.1, epsilon::Real = 1.0e-6
+        )
         adapt_after >= 2 || throw(ArgumentError("adapt_after must be at least 2"))
         if adapt_until !== nothing && adapt_until < adapt_after
             throw(ArgumentError("adapt_until ($adapt_until) must be at least adapt_after ($adapt_after)"))
@@ -116,7 +118,7 @@ mutable struct _AMState
     M2::Matrix{Float64}
     accepted::Int
     steps::Int
-    frozen_L::Union{Nothing,LowerTriangular{Float64,Matrix{Float64}}}
+    frozen_L::Union{Nothing, LowerTriangular{Float64, Matrix{Float64}}}
 end
 
 function _AMState(y, lp)
@@ -143,7 +145,8 @@ end
 
 function _am_proposal(rng, s::_AMState, sampler::AdaptiveMetropolis)
     d = length(s.y)
-    s.frozen_L !== nothing && return s.y .+ s.frozen_L * randn(rng, d)
+    L = s.frozen_L
+    L !== nothing && return s.y .+ L * randn(rng, d)
     s.n <= sampler.adapt_after && return s.y .+ sampler.init_scale .* randn(rng, d)
     return s.y .+ _am_cholesky(s, sampler.epsilon) * randn(rng, d)
 end
@@ -196,13 +199,19 @@ end
 
 function _check_finite_start(lp)
     isfinite(lp) ||
-        throw(SupportError("the log density at the start", lp,
-                           "start where the likelihood is positive"))
+        throw(
+        SupportError(
+            "the log density at the start", lp,
+            "start where the likelihood is positive"
+        )
+    )
     return nothing
 end
 
-function AbstractMCMC.step(rng::AbstractRNG, model::AbstractMCMC.LogDensityModel,
-                           sampler::AdaptiveMetropolis; initial_params=nothing, kwargs...)
+function AbstractMCMC.step(
+        rng::AbstractRNG, model::AbstractMCMC.LogDensityModel,
+        sampler::AdaptiveMetropolis; initial_params = nothing, kwargs...
+    )
     ℓ = model.logdensity
     y = _initial_point(rng, ℓ, initial_params)
     lp = Float64(LogDensityProblems.logdensity(ℓ, y))
@@ -210,11 +219,15 @@ function AbstractMCMC.step(rng::AbstractRNG, model::AbstractMCMC.LogDensityModel
     return MetropolisTransition(_params(ℓ, y), lp, true), _AMState(y, lp)
 end
 
-function AbstractMCMC.step(rng::AbstractRNG, model::AbstractMCMC.LogDensityModel,
-                           sampler::AdaptiveMetropolis, state::_AMState; kwargs...)
+function AbstractMCMC.step(
+        rng::AbstractRNG, model::AbstractMCMC.LogDensityModel,
+        sampler::AdaptiveMetropolis, state::_AMState; kwargs...
+    )
     ℓ = model.logdensity
-    moved = _metropolis!(rng, y -> Float64(LogDensityProblems.logdensity(ℓ, y)), state,
-                         sampler)
+    moved = _metropolis!(
+        rng, y -> Float64(LogDensityProblems.logdensity(ℓ, y)), state,
+        sampler
+    )
     return MetropolisTransition(_params(ℓ, state.y), state.lp, moved), state
 end
 
@@ -248,25 +261,31 @@ function _column(s::MCMCSamples, name::Symbol)
     return j
 end
 function Base.show(io::IO, s::MCMCSamples)
-    return print(io, "MCMCSamples: ", length(s), " iterations of ", join(s.names, ", "),
-                 "; acceptance ", round(s.acceptance; digits=3))
+    return print(
+        io, "MCMCSamples: ", length(s), " iterations of ", join(s.names, ", "),
+        "; acceptance ", round(s.acceptance; digits = 3)
+    )
 end
 
-_names(p::NamedTuple) = collect(keys(p))
+_names(p::NamedTuple) = collect(Symbol, keys(p))
 _names(p::AbstractVector) = [Symbol("x", i) for i in eachindex(p)]
 
 function _bundle(ts, records)
     isempty(ts) && throw(ArgumentError("no samples to bundle"))
     vals = reduce(vcat, (collect(Float64, values(t.params))' for t in ts))
-    return MCMCSamples(_names(first(ts).params), vals, [t.logdensity for t in ts],
-                       count(t -> t.accepted, ts) / length(ts), records)
+    return MCMCSamples(
+        _names(first(ts).params), vals, [t.logdensity for t in ts],
+        count(t -> t.accepted, ts) / length(ts), records
+    )
 end
 
 for C in (Any, MCMCSamples)
-    @eval function AbstractMCMC.bundle_samples(ts::Vector{<:MetropolisTransition},
-                                               model::AbstractMCMC.LogDensityModel,
-                                               sampler::AdaptiveMetropolis, state,
-                                               ::Type{$C}; kwargs...)
+    @eval function AbstractMCMC.bundle_samples(
+            ts::Vector{<:MetropolisTransition},
+            model::AbstractMCMC.LogDensityModel,
+            sampler::AdaptiveMetropolis, state,
+            ::Type{$C}; kwargs...
+        )
         return _bundle(ts, Any[])
     end
 end
@@ -287,17 +306,21 @@ latent variable, say). `latent` is the initial latent state, copied for each
 chain. `record(z)`, if given, is stored at every kept iteration (copy anything
 mutable).
 """
-struct AugmentedModel{F,L,P<:NamedTuple,Z,R} <: AbstractMCMC.AbstractModel
+struct AugmentedModel{F, L, P <: NamedTuple, Z, R} <: AbstractMCMC.AbstractModel
     loglik::F
     latent_step!::L
     priors::P
     latent::Z
     record::R
-    function AugmentedModel(loglik, latent_step!, priors::NamedTuple, latent;
-                            record=nothing)
+    function AugmentedModel(
+            loglik, latent_step!, priors::NamedTuple, latent;
+            record = nothing
+        )
         _check_priors(priors)
-        return new{typeof(loglik),typeof(latent_step!),typeof(priors),typeof(latent),
-                   typeof(record)}(loglik, latent_step!, priors, latent, record)
+        return new{
+            typeof(loglik), typeof(latent_step!), typeof(priors), typeof(latent),
+            typeof(record),
+        }(loglik, latent_step!, priors, latent, record)
     end
 end
 
@@ -314,7 +337,7 @@ sample from their marginal posterior.
 struct DataAugmentation <: AbstractMCMC.AbstractSampler
     metropolis::AdaptiveMetropolis
     parameter_steps::Int
-    function DataAugmentation(; parameter_steps::Integer=1, kwargs...)
+    function DataAugmentation(; parameter_steps::Integer = 1, kwargs...)
         parameter_steps >= 1 || throw(ArgumentError("parameter_steps must be at least 1"))
         return new(AdaptiveMetropolis(; kwargs...), Int(parameter_steps))
     end
@@ -328,7 +351,7 @@ One state of a [`DataAugmentation`](@ref) chain: `params`, the joint
 was `accepted`, and the model's `record` of the latent variables (or
 `nothing`).
 """
-struct AugmentedTransition{T,R}
+struct AugmentedTransition{T, R}
     params::T
     logdensity::Float64
     accepted::Bool
@@ -349,8 +372,10 @@ end
 
 _record(model::AugmentedModel, z) = model.record === nothing ? nothing : model.record(z)
 
-function AbstractMCMC.step(rng::AbstractRNG, model::AugmentedModel,
-                           sampler::DataAugmentation; initial_params=nothing, kwargs...)
+function AbstractMCMC.step(
+        rng::AbstractRNG, model::AugmentedModel,
+        sampler::DataAugmentation; initial_params = nothing, kwargs...
+    )
     z = deepcopy(model.latent)
     if initial_params === nothing
         y = _unconstrain(model.priors, rand_prior(rng, model.priors))
@@ -364,11 +389,13 @@ function AbstractMCMC.step(rng::AbstractRNG, model::AugmentedModel,
     _check_finite_start(lp)
     state = _DAState(z, _AMState(y, lp))
     return AugmentedTransition(_constrain(model.priors, y), lp, true, _record(model, z)),
-           state
+        state
 end
 
-function AbstractMCMC.step(rng::AbstractRNG, model::AugmentedModel,
-                           sampler::DataAugmentation, state::_DAState; kwargs...)
+function AbstractMCMC.step(
+        rng::AbstractRNG, model::AugmentedModel,
+        sampler::DataAugmentation, state::_DAState; kwargs...
+    )
     am = state.am
     model.latent_step!(rng, state.z, _constrain(model.priors, am.y))
     target = y -> _joint(model, y, state.z)
@@ -377,15 +404,19 @@ function AbstractMCMC.step(rng::AbstractRNG, model::AugmentedModel,
     for _ in 1:(sampler.parameter_steps)
         moved |= _metropolis!(rng, target, am, sampler.metropolis)
     end
-    return AugmentedTransition(_constrain(model.priors, am.y), am.lp, moved,
-                               _record(model, state.z)), state
+    return AugmentedTransition(
+            _constrain(model.priors, am.y), am.lp, moved,
+            _record(model, state.z)
+        ), state
 end
 
 for C in (Any, MCMCSamples)
-    @eval function AbstractMCMC.bundle_samples(ts::Vector{<:AugmentedTransition},
-                                               model::AugmentedModel,
-                                               sampler::DataAugmentation, state,
-                                               ::Type{$C}; kwargs...)
+    @eval function AbstractMCMC.bundle_samples(
+            ts::Vector{<:AugmentedTransition},
+            model::AugmentedModel,
+            sampler::DataAugmentation, state,
+            ::Type{$C}; kwargs...
+        )
         return _bundle(ts, Any[t.record for t in ts])
     end
 end

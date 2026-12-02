@@ -39,11 +39,11 @@ module CellularAutomataInference
 using ABCdeZ: ABCdeZ
 using AbstractMCMC: AbstractMCMC, LogDensityModel, MCMCSerial, MCMCThreads, sample
 using CellularAutomataCore: CellularAutomataCore, AbstractBackend, AbstractScheme,
-                            ArrayBackend, BlockRule, CAProblem, CASolution, EventRule,
-                            Gillespie, LocalRule, Observation, Stochastic, Synchronous,
-                            advance!, allocate_state, check_problem, current_state,
-                            final_state, observation_logpdf, path_logpdf, remake,
-                            set_state!, solve, supports, transition_logpdf
+    ArrayBackend, BlockRule, CAProblem, CASolution, EventRule,
+    Gillespie, LocalRule, Observation, Stochastic, Synchronous,
+    advance!, allocate_state, check_problem, current_state,
+    final_state, observation_logpdf, path_logpdf, remake,
+    set_state!, solve, supports, transition_logpdf
 using Distributions: Distributions, ContinuousUnivariateDistribution, loglikelihood, logpdf
 using LinearAlgebra: I, LowerTriangular, Symmetric, cholesky
 using LogDensityProblems: LogDensityProblems
@@ -62,11 +62,11 @@ export Observation, observation_logpdf, path_logpdf, transition_logpdf
 export ca_loglikelihood, AbstractStateSpaceModel, StateSpaceModel, CAStateSpaceModel
 # Sequential Monte Carlo (particle filtering)
 export BootstrapParticleFilter, SMCResult, smc_filter, particle_filter, sample_trajectory,
-       loglikelihood
+    loglikelihood
 # Particle MCMC and SMC²
 export PMMH, PMMHModel, PMMHTransition, PMMHResult, pmmh_sample
 export csmc_step, ParticleGibbs, ParticleGibbsModel, ParticleGibbsTransition,
-       ParticleGibbsResult, particle_gibbs_sample
+    ParticleGibbsResult, particle_gibbs_sample
 export SMC2, SMC2Result, smc2_sample
 # Simulation-based fitting through ABCdeZ
 export abc_smc, ABCPosterior

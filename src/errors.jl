@@ -40,7 +40,9 @@ struct ABCFailureError <: CellularAutomataInferenceError
 end
 
 function Base.showerror(io::IO, e::ABCFailureError)
-    return print(io, "ABCFailureError: no particle survived at tolerance ", e.reached,
-                 " (target ", e.target,
-                 "); with tied (discrete) distances use strict=false, or stop at a larger tolerance")
+    return print(
+        io, "ABCFailureError: no particle survived at tolerance ", e.reached,
+        " (target ", e.target,
+        "); with tied (discrete) distances use strict=false, or stop at a larger tolerance"
+    )
 end

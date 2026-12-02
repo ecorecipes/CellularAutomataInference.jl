@@ -84,19 +84,29 @@ function _weighted_quantile(x, w, q)
     return x[last(order)]
 end
 
-function _weighted_posterior_summary(names::Vector{Symbol}, values::Matrix{Float64},
-                                     weights::Vector{Float64}, quantiles)
+function _weighted_posterior_summary(
+        names::Vector{Symbol}, values::Matrix{Float64},
+        weights::Vector{Float64}, quantiles
+    )
     w = weights ./ sum(weights)
-    return NamedTuple{Tuple(names)}(Tuple(begin
-                                              x = values[:, j]
-                                              m = sum(w .* x)
-                                              (mean=m,
-                                               sd=sqrt(sum(w .* (x .- m) .^ 2)),
-                                               q=[_weighted_quantile(x, w, p)
-                                                  for p in quantiles],
-                                               ess=1 / sum(abs2, w))
-                                          end
-                                          for j in eachindex(names)))
+    return NamedTuple{Tuple(names)}(
+        Tuple(
+            begin
+                x = values[:, j]
+                m = sum(w .* x)
+                (
+                    mean = m,
+                    sd = sqrt(sum(w .* (x .- m) .^ 2)),
+                    q = [
+                        _weighted_quantile(x, w, p)
+                            for p in quantiles
+                    ],
+                    ess = 1 / sum(abs2, w),
+                )
+            end
+                for j in eachindex(names)
+        )
+    )
 end
 
 """
@@ -116,48 +126,68 @@ chains' effective sample sizes, and adding `rhat`), or from the weighted
 particles of an [`ABCPosterior`](@ref) or [`SMC2Result`](@ref) (whose `ess` is
 `1 / sum(w .^ 2)`).
 """
-function posterior_summary(chain::MCMCSamples; quantiles=(0.025, 0.5, 0.975))
-    return NamedTuple{Tuple(chain.names)}(Tuple(begin
-                                                    x = chain[k]
-                                                    (mean=mean(x), sd=std(x),
-                                                     q=[quantile(x, p) for p in quantiles],
-                                                     ess=effective_sample_size(x))
-                                                end
-                                                for k in chain.names))
+function posterior_summary(chain::MCMCSamples; quantiles = (0.025, 0.5, 0.975))
+    return NamedTuple{Tuple(chain.names)}(
+        Tuple(
+            begin
+                x = chain[k]
+                (
+                    mean = mean(x), sd = std(x),
+                    q = [quantile(x, p) for p in quantiles],
+                    ess = effective_sample_size(x),
+                )
+            end
+                for k in chain.names
+        )
+    )
 end
-function posterior_summary(chains::AbstractVector{MCMCSamples};
-                           quantiles=(0.025, 0.5, 0.975))
+function posterior_summary(
+        chains::AbstractVector{MCMCSamples};
+        quantiles = (0.025, 0.5, 0.975)
+    )
     isempty(chains) && throw(ArgumentError("posterior_summary needs at least one chain"))
     names = first(chains).names
     all(c -> c.names == names, chains) ||
         throw(ArgumentError("the chains must have the same parameters"))
-    return NamedTuple{Tuple(names)}(Tuple(begin
-                                              x = reduce(vcat, (c[k] for c in chains))
-                                              (mean=mean(x), sd=std(x),
-                                               q=[quantile(x, p) for p in quantiles],
-                                               ess=sum(c -> effective_sample_size(c[k]),
-                                                       chains),
-                                               rhat=rhat(chains, k))
-                                          end
-                                          for k in names))
+    return NamedTuple{Tuple(names)}(
+        Tuple(
+            begin
+                x = reduce(vcat, (c[k] for c in chains))
+                (
+                    mean = mean(x), sd = std(x),
+                    q = [quantile(x, p) for p in quantiles],
+                    ess = sum(
+                        c -> effective_sample_size(c[k]),
+                        chains
+                    ),
+                    rhat = rhat(chains, k),
+                )
+            end
+                for k in names
+        )
+    )
 end
-function posterior_summary(res::PMMHResult; quantiles=(0.025, 0.5, 0.975))
+function posterior_summary(res::PMMHResult; quantiles = (0.025, 0.5, 0.975))
     return posterior_summary(res.samples; quantiles)
 end
-function posterior_summary(chains::AbstractVector{PMMHResult};
-                           quantiles=(0.025, 0.5, 0.975))
+function posterior_summary(
+        chains::AbstractVector{PMMHResult};
+        quantiles = (0.025, 0.5, 0.975)
+    )
     return posterior_summary([c.samples for c in chains]; quantiles)
 end
-function posterior_summary(res::ParticleGibbsResult; quantiles=(0.025, 0.5, 0.975))
+function posterior_summary(res::ParticleGibbsResult; quantiles = (0.025, 0.5, 0.975))
     return posterior_summary(res.samples; quantiles)
 end
-function posterior_summary(chains::AbstractVector{ParticleGibbsResult};
-                           quantiles=(0.025, 0.5, 0.975))
+function posterior_summary(
+        chains::AbstractVector{ParticleGibbsResult};
+        quantiles = (0.025, 0.5, 0.975)
+    )
     return posterior_summary([c.samples for c in chains]; quantiles)
 end
-function posterior_summary(post::ABCPosterior; quantiles=(0.025, 0.5, 0.975))
+function posterior_summary(post::ABCPosterior; quantiles = (0.025, 0.5, 0.975))
     return _weighted_posterior_summary(post.names, post.values, post.weights, quantiles)
 end
-function posterior_summary(post::SMC2Result; quantiles=(0.025, 0.5, 0.975))
+function posterior_summary(post::SMC2Result; quantiles = (0.025, 0.5, 0.975))
     return _weighted_posterior_summary(post.names, post.values, post.weights, quantiles)
 end

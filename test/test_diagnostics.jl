@@ -41,7 +41,7 @@ end
     w = [1, 2, 0, 1] ./ 4
     post = ABCPosterior([:a], reshape(vals, :, 1), w, zeros(4), 0.0, 0.0, [Inf, 0.0])
     rep = [1.0, 2.0, 2.0, 4.0]
-    s = posterior_summary(post; quantiles=(0.25, 0.5, 1.0))
+    s = posterior_summary(post; quantiles = (0.25, 0.5, 1.0))
     @test s.a.mean ≈ mean(rep)
     @test s.a.sd ≈ sqrt(mean((rep .- mean(rep)) .^ 2))
     @test s.a.q == [1.0, 2.0, 4.0]

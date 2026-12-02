@@ -16,10 +16,12 @@ within(x, target, se) = abs(x - target) < 5 * se
 
 @testset "MCMC" begin
     @testset "adaptive Metropolis, beta-binomial" begin
-        ℓ = PosteriorDensity(θ -> 7 * log(θ.p) + 13 * log(1 - θ.p), (p=Uniform(0, 1),))
+        ℓ = PosteriorDensity(θ -> 7 * log(θ.p) + 13 * log(1 - θ.p), (p = Uniform(0, 1),))
         model = LogDensityModel(ℓ)
-        chain = sample(Xoshiro(3), model, AdaptiveMetropolis(), 20_000; progress=false,
-                       initial_params=(p=0.5,), discard_initial=2_000)
+        chain = sample(
+            Xoshiro(3), model, AdaptiveMetropolis(), 20_000; progress = false,
+            initial_params = (p = 0.5,), discard_initial = 2_000
+        )
         @test chain isa MCMCSamples
         @test chain.names == [:p] && length(chain) == 20_000
         @test 0.2 < chain.acceptance < 0.8
@@ -29,14 +31,18 @@ within(x, target, se) = abs(x - target) < 5 * se
         m, s = 8 / 22, sqrt(8 * 14 / (22^2 * 23))
         @test within(mean(p), m, s / sqrt(ess))
         @test abs(std(p) - s) < 0.1s
-        again = sample(Xoshiro(3), model, AdaptiveMetropolis(), 20_000; progress=false,
-                       initial_params=(p=0.5,), discard_initial=2_000)
+        again = sample(
+            Xoshiro(3), model, AdaptiveMetropolis(), 20_000; progress = false,
+            initial_params = (p = 0.5,), discard_initial = 2_000
+        )
         @test again.values == chain.values
         @test startswith(sprint(show, chain), "MCMCSamples: 20000 iterations of p")
-        @test constrain(ℓ, unconstrain(ℓ, (p=0.3,))).p ≈ 0.3
+        @test constrain(ℓ, unconstrain(ℓ, (p = 0.3,))).p ≈ 0.3
         # several chains, threaded
-        chains = sample(Xoshiro(4), model, AdaptiveMetropolis(), MCMCThreads(), 5_000, 3;
-                        progress=false)
+        chains = sample(
+            Xoshiro(4), model, AdaptiveMetropolis(), MCMCThreads(), 5_000, 3;
+            progress = false
+        )
         @test chains isa Vector{MCMCSamples} && length(chains) == 3
         @test rhat(chains, :p) < 1.05
         summary = posterior_summary(chains)
@@ -46,38 +52,46 @@ within(x, target, se) = abs(x - target) < 5 * se
     @testset "adaptive Metropolis, correlated Gaussian" begin
         Σ = [1.0 0.9; 0.9 1.0]
         g = Gaussian2([1.0, -2.0], inv(Σ))
-        chain = sample(Xoshiro(5), LogDensityModel(g), AdaptiveMetropolis(), 40_000;
-                       progress=false, initial_params=[0.0, 0.0], discard_initial=5_000)
+        chain = sample(
+            Xoshiro(5), LogDensityModel(g), AdaptiveMetropolis(), 40_000;
+            progress = false, initial_params = [0.0, 0.0], discard_initial = 5_000
+        )
         @test chain.names == [:x1, :x2]
         X = chain.values
         @test within(mean(X[:, 1]), 1.0, 1 / sqrt(effective_sample_size(X[:, 1])))
         @test within(mean(X[:, 2]), -2.0, 1 / sqrt(effective_sample_size(X[:, 2])))
-        @test isapprox(cov(X), Σ; atol=0.15)
-        @test_throws ArgumentError sample(Xoshiro(1), LogDensityModel(g),
-                                          AdaptiveMetropolis(),
-                                          10; progress=false)
+        @test isapprox(cov(X), Σ; atol = 0.15)
+        @test_throws ArgumentError sample(
+            Xoshiro(1), LogDensityModel(g),
+            AdaptiveMetropolis(),
+            10; progress = false
+        )
     end
 
     @testset "starting points" begin
-        ℓ = PosteriorDensity(θ -> θ.p > 0.9 ? 0.0 : -Inf, (p=Uniform(0, 1),))
-        @test_throws SupportError sample(Xoshiro(1), LogDensityModel(ℓ),
-                                         AdaptiveMetropolis(), 10; progress=false,
-                                         initial_params=(p=1.5,))
-        @test_throws SupportError sample(Xoshiro(1), LogDensityModel(ℓ),
-                                         AdaptiveMetropolis(), 10; progress=false,
-                                         initial_params=(p=0.5,))
-        @test_throws ArgumentError AdaptiveMetropolis(; adapt_after=1)
-        @test_throws ArgumentError AdaptiveMetropolis(; init_scale=0)
-        @test_throws ArgumentError AdaptiveMetropolis(; adapt_after=50, adapt_until=40)
+        ℓ = PosteriorDensity(θ -> θ.p > 0.9 ? 0.0 : -Inf, (p = Uniform(0, 1),))
+        @test_throws SupportError sample(
+            Xoshiro(1), LogDensityModel(ℓ),
+            AdaptiveMetropolis(), 10; progress = false,
+            initial_params = (p = 1.5,)
+        )
+        @test_throws SupportError sample(
+            Xoshiro(1), LogDensityModel(ℓ),
+            AdaptiveMetropolis(), 10; progress = false,
+            initial_params = (p = 0.5,)
+        )
+        @test_throws ArgumentError AdaptiveMetropolis(; adapt_after = 1)
+        @test_throws ArgumentError AdaptiveMetropolis(; init_scale = 0)
+        @test_throws ArgumentError AdaptiveMetropolis(; adapt_after = 50, adapt_until = 40)
     end
 
     @testset "adaptive Metropolis warmup freeze" begin
-        ℓ = PosteriorDensity(θ -> 7 * log(θ.p) + 13 * log(1 - θ.p), (p=Uniform(0, 1),))
+        ℓ = PosteriorDensity(θ -> 7 * log(θ.p) + 13 * log(1 - θ.p), (p = Uniform(0, 1),))
         model = LogDensityModel(ℓ)
-        sampler = AdaptiveMetropolis(; adapt_after=50, adapt_until=400)
+        sampler = AdaptiveMetropolis(; adapt_after = 50, adapt_until = 400)
         # Verify internal state freezes exactly at adapt_until
         rng = Xoshiro(31)
-        _, st = AbstractMCMC.step(rng, model, sampler; initial_params=(p=0.5,))
+        _, st = AbstractMCMC.step(rng, model, sampler; initial_params = (p = 0.5,))
         for _ in 1:400
             _, st = AbstractMCMC.step(rng, model, sampler, st)
         end
@@ -96,8 +110,10 @@ within(x, target, se) = abs(x - target) < 5 * se
         @test st.M2 == saved_M2
         @test st.frozen_L == saved_L
         # Posterior accuracy with frozen post-warmup covariance
-        chain = sample(Xoshiro(32), model, sampler, 15_000; progress=false,
-                       initial_params=(p=0.5,), discard_initial=400)
+        chain = sample(
+            Xoshiro(32), model, sampler, 15_000; progress = false,
+            initial_params = (p = 0.5,), discard_initial = 400
+        )
         m, s = 8 / 22, sqrt(8 * 14 / (22^2 * 23))
         p = chain[:p]
         @test within(mean(p), m, s / sqrt(effective_sample_size(p)))
@@ -116,10 +132,14 @@ within(x, target, se) = abs(x - target) < 5 * se
             end
             return nothing
         end
-        model = AugmentedModel(loglik, gibbs!, (θ=Normal(0, 10),), zeros(n);
-                               record=z -> mean(z))
-        chain = sample(Xoshiro(7), model, DataAugmentation(; parameter_steps=2), 20_000;
-                       progress=false, discard_initial=1_000, initial_params=(θ=0.0,))
+        model = AugmentedModel(
+            loglik, gibbs!, (θ = Normal(0, 10),), zeros(n);
+            record = z -> mean(z)
+        )
+        chain = sample(
+            Xoshiro(7), model, DataAugmentation(; parameter_steps = 2), 20_000;
+            progress = false, discard_initial = 1_000, initial_params = (θ = 0.0,)
+        )
         @test chain isa MCMCSamples && length(chain.records) == 20_000
         prec = 1 / 100 + n / 2
         m, s = (sum(y) / 2) / prec, sqrt(1 / prec)
@@ -128,13 +148,19 @@ within(x, target, se) = abs(x - target) < 5 * se
         @test abs(std(x) - s) < 0.1s
         @test abs(mean(chain.records) - m) < 0.1
         # each chain has its own copy of the latent state
-        chains = sample(Xoshiro(8), model, DataAugmentation(), MCMCThreads(), 2_000, 2;
-                        progress=false)
+        chains = sample(
+            Xoshiro(8), model, DataAugmentation(), MCMCThreads(), 2_000, 2;
+            progress = false
+        )
         @test length(chains) == 2 && model.latent == zeros(n)
-        @test_throws ArgumentError DataAugmentation(; parameter_steps=0)
-        @test_throws SupportError sample(Xoshiro(1),
-                                         AugmentedModel((θ, z) -> -Inf, gibbs!,
-                                                        (θ=Normal(),), zeros(n)),
-                                         DataAugmentation(), 5; progress=false)
+        @test_throws ArgumentError DataAugmentation(; parameter_steps = 0)
+        @test_throws SupportError sample(
+            Xoshiro(1),
+            AugmentedModel(
+                (θ, z) -> -Inf, gibbs!,
+                (θ = Normal(),), zeros(n)
+            ),
+            DataAugmentation(), 5; progress = false
+        )
     end
 end
