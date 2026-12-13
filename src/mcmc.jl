@@ -31,9 +31,10 @@ function LogDensityProblems.capabilities(::Type{<:PosteriorDensity})
 end
 function LogDensityProblems.logdensity(ℓ::PosteriorDensity, y::AbstractVector)
     lp = _logprior_unconstrained(ℓ.priors, y)
-    isfinite(lp) || return -Inf
-    ll = Float64(ℓ.loglik(_constrain(ℓ.priors, y)))
-    return isnan(ll) ? -Inf : lp + ll
+    isfinite(lp) || return oftype(lp, -Inf)
+    ll = ℓ.loglik(_constrain(ℓ.priors, y))
+    T = float(promote_type(typeof(lp), typeof(ll)))
+    return isnan(ll) ? T(-Inf) : convert(T, lp) + convert(T, ll)
 end
 
 """

@@ -15,7 +15,13 @@ distributions from Distributions.jl. `θ` must have exactly the parameters of
 function logprior(priors::NamedTuple, θ::NamedTuple)
     _check_priors(priors)
     _check_names(priors, θ)
-    return sum(k -> Float64(logpdf(priors[k], θ[k])), keys(priors); init = 0.0)
+    ks = keys(priors)
+    s = float(logpdf(priors[ks[1]], θ[ks[1]]))
+    for i in 2:length(ks)
+        k = ks[i]
+        s += logpdf(priors[k], θ[k])
+    end
+    return s
 end
 
 """
@@ -57,7 +63,7 @@ function _link(d, x)
     elseif isfinite(hi)
         return log(hi - x)
     end
-    return Float64(x)
+    return float(x)
 end
 function _invlink(d, y)
     lo, hi = minimum(d), maximum(d)
@@ -68,29 +74,30 @@ function _invlink(d, y)
     elseif isfinite(hi)
         return hi - exp(y)
     end
-    return Float64(y)
+    return float(y)
 end
 function _logjac(d, y)
     lo, hi = minimum(d), maximum(d)
     if isfinite(lo) && isfinite(hi)
         return log(hi - lo) - _log1pexp(-y) - _log1pexp(y)
     elseif isfinite(lo) || isfinite(hi)
-        return Float64(y)
+        return float(y)
     end
-    return 0.0
+    return zero(float(y))
 end
 
 _in_support(d, x) = isfinite(x) && minimum(d) < x < maximum(d)
 
 function _unconstrain(priors::NamedTuple, θ::NamedTuple)
     _check_names(priors, θ)
-    return [Float64(_link(priors[k], θ[k])) for k in keys(priors)]
+    return [float(_link(priors[k], θ[k])) for k in keys(priors)]
 end
 function _constrain(priors::NamedTuple{K}, y::AbstractVector) where {K}
-    return NamedTuple{K}(ntuple(i -> Float64(_invlink(priors[i], y[i])), length(K)))
+    return NamedTuple{K}(ntuple(i -> float(_invlink(priors[i], y[i])), length(K)))
 end
 function _logprior_unconstrained(priors::NamedTuple, y::AbstractVector)
-    s = 0.0
+    T = float(eltype(y))
+    s = zero(T)
     for (i, d) in enumerate(values(priors))
         s += logpdf(d, _invlink(d, y[i])) + _logjac(d, y[i])
     end
