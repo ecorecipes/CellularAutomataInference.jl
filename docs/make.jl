@@ -8,11 +8,33 @@ DocMeta.setdocmeta!(
     recursive = true
 )
 
-pages = Any[
-    "Home" => "index.md",
-    "API Reference" => "api.md",
-    "References" => "references.md",
-]
+function tutorial_pages()
+    dir = joinpath(@__DIR__, "src", "tutorials")
+    isdir(dir) || return Pair{String, String}[]
+    files = sort(filter(f -> endswith(f, ".md"), readdir(dir)))
+    return map(files) do f
+        title = f
+        for line in eachline(joinpath(dir, f))
+            m = match(r"^#\s+(.*)", line)
+            if m !== nothing
+                title = String(strip(m.captures[1]))
+                break
+            end
+        end
+        return title => "tutorials/" * f
+    end
+end
+
+pages = Any["Home" => "index.md"]
+tutorials = tutorial_pages()
+isempty(tutorials) || push!(pages, "Tutorials" => tutorials)
+append!(
+    pages,
+    Any[
+        "API Reference" => "api.md",
+        "References" => "references.md",
+    ]
+)
 
 # Source links need a commit to point at. A checkout without commits (a fresh
 # scaffold, a tarball) builds without them instead of failing.

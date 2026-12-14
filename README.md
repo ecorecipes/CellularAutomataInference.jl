@@ -44,6 +44,13 @@ julia --project -e 'using Pkg; Pkg.instantiate()'
 
 Requires Julia ≥ 1.13.
 
+## Worked examples
+
+- **Quickstart vignette:** [Quickstart: fitting a spatial SI cellular automaton with PMMH and ABC-SMC](vignettes/01_ca_inference_quickstart/01_ca_inference_quickstart.md) — simulates a small 2D SI cellular automaton with imperfect detection, fits the transmission probability $\beta$ by PMMH and ABC-SMC, and checks parameter recovery.
+- **Full field-scale case studies in `EcologicalCellularAutomata.jl`:**
+  - [Vignette 32: Fitting Bahia bark scaling of citrus](https://github.com/ecorecipes/EcologicalCellularAutomata.jl/blob/main/vignettes/32_citrus_fitting/32_citrus_fitting.md)
+  - [Vignette 33: Fitting flavescence dorée in a vineyard](https://github.com/ecorecipes/EcologicalCellularAutomata.jl/blob/main/vignettes/33_flavescence_doree/33_flavescence_doree.md)
+
 ## References
 
 The full bibliography for the ecosystem is `docs/src/references.bib`; the rendered list is the References page
